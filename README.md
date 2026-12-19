@@ -1,6 +1,15 @@
 # Automata Lab
 
-Explore formal languages and automata theory through 20 interactive simulations, 83 guided steps and 20 quick checks.
+Explore formal languages and automata theory through 20 interactive simulations, 81 guided steps and 20 quick checks.
+
+Start with Set 4 for the shortest examples. Each set includes one exercise per unit.
+
+| Set | Unit 1 | Unit 2 | Unit 3 | Unit 4 | Unit 5 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Binary divisibility | Union | Derivation | Equal blocks | GNF rules |
+| 2 | NFA to DFA | Decision properties | Ambiguity | Turing machine | GNF to PDA |
+| 3 | Pattern matching | Concatenation | Parse trees | Mirror words | PCP sequences |
+| 4 | Last symbol | Kleene star | Grammar choices | Balanced brackets | CNF rules |
 
 ## Run offline
 

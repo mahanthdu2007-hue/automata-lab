@@ -1420,420 +1420,216 @@ const WWRpos={q0:[0,0],q1:[300,0],q2:[560,0]};
 
 
 
-/* ---------- 1.I Lexical analyser ---------- */
-defSim({ id:"1-1", set:1, q:"I", unit:"Unit 1", co:"CO1", tag:"SL", tool:"Python",
-  short:"Lexical analyser from FA",
-  title:"Lexical analyser built from finite automata",
-  question:"A lexical analyser built from finite automata. It recognises identifiers, integer and decimal numbers, keywords and operators in a line of code.",
-  build(el){
-    const KW=["if","else","while","for","int","float","return","def","print","do","char","void"];
-    const isL=c=>/[A-Za-z_]/.test(c), isD=c=>/[0-9]/.test(c), OPS="+-*/%(){};,";
-    const cls=c=> c==null? "end" : isL(c)?"letter": isD(c)?"digit": c==="."?"dot": OPS.includes(c)?"op": "<>=".includes(c)?"rel": c==="!"?"bang": /\s/.test(c)?"space":"other";
-    const D={S:{letter:"ID",digit:"INT",op:"OP",rel:"R1",bang:"NOT",space:"S"}, ID:{letter:"ID",digit:"ID"}, INT:{digit:"INT",dot:"DOT"}, DOT:{digit:"DEC"}, DEC:{digit:"DEC"}, OP:{}, R1:{rel:"R2 (=)"}, NOT:{rel:"R2 (=)"}, R2:{}};
-    const step=(s,c)=>{ const k=cls(c); if(s==="R1"||s==="NOT") return c==="="?"R2":null; const t=D[s][k]; return t||null; };
-    const FINAL={ID:"ID",INT:"INT",DEC:"DECIMAL",OP:"OP",R1:"RELOP",R2:"RELOP"};
-    const g={ r:26, nodes:[
-      {id:"S",label:"S",x:0,y:225,start:true},{id:"ID",label:"ID",x:270,y:20,final:true},{id:"INT",label:"INT",x:270,y:125,final:true},
-      {id:"DOT",label:"DOT",x:420,y:125},{id:"DEC",label:"DEC",x:570,y:125,final:true},{id:"OP",label:"OP",x:270,y:225,final:true},
-      {id:"R1",label:"R1",x:270,y:325,final:true},{id:"R2",label:"R2",x:450,y:325,final:true},{id:"NOT",label:"NOT",x:270,y:425}],
-      edges:[{from:"S",to:"ID",label:"letter, _"},{from:"ID",to:"ID",label:"letter, digit, _"},{from:"S",to:"INT",label:"digit"},{from:"INT",to:"INT",label:"digit"},
-      {from:"INT",to:"DOT",label:"."},{from:"DOT",to:"DEC",label:"digit"},{from:"DEC",to:"DEC",label:"digit"},{from:"S",to:"OP",label:"+ - * / % ( ) { } ; ,"},
-      {from:"S",to:"R1",label:"< > ="},{from:"R1",to:"R2",label:"="},{from:"S",to:"NOT",label:"!"},{from:"NOT",to:"R2",label:"="},{from:"S",to:"S",label:"space",loop:"bottom"}]};
-    el.innerHTML=layout({
-      toolbar:`<label class="l">Code</label><input type="text" id="lx-in" maxlength="300" class="grow" value="if (count1 >= 10) total = total + 3.75;"><button class="pri" id="lx-go">Tokenize</button>
-        <button class="chipbtn" data-x="while (x != 0) x = x - 1;">while loop</button><button class="chipbtn" data-x="float rate = 12.5 * qty;">decimal</button><button class="chipbtn" data-x="int a1 = b2 <= 3.;">bad decimal</button>`,
-      views:[{id:"v",html:`<div id="lx-tape"></div>
-        <div class="row small"><span class="faint">Current lexeme</span><span class="idbox" id="lx-lex" style="font-size:14px;padding:3px 12px"></span><span class="grow"></span>${legend([["--act","current state"],["--ok","token emitted"],["--bad","error"]])}</div>
-        <div class="vp mid" id="lx-g"></div>${narr("lx-cap")}<div id="lx-step"></div>
-        <div><h4>Token stream</h4><div class="tokens" id="lx-toks"></div></div>`}],
-      tabs:[{id:"t",label:"δ table",html:`<div id="lx-tab" class="tscroll"></div><p class="small muted">→ start state, * accepting. A blank cell means no move: the scanner emits the longest accepted prefix (maximal munch) and returns to S.</p>`},
-        {id:"k",label:"Keywords",html:`<p class="small">Keywords are spelled with letters, so the ID automaton accepts them too. After ID accepts, the lexeme is looked up in the reserved-word table:</p><div id="lx-kw"></div>`},
-        {id:"h",label:"How it works",html:`<p class="small">Each token class is a small DFA. They share the start state S, so together they form one DFA A = (Q, Σ, δ, S, F).</p><div class="callout small"><b>Maximal munch:</b> keep reading while a move exists. When stuck, go back to the last accepting position, emit that token, and restart at S.</div><p class="small">Real lexers (lex/flex) are built exactly this way: regular expressions → NFA → DFA.</p>`}]});
-    wire(el);
-    const G=gv($("#lx-g",el));
-    const cols=["letter","digit","dot","op","rel","bang","space"], colH=["letter/_","digit",".","op","&lt; &gt; =","!","space"];
-    const order=["S","ID","INT","DOT","DEC","OP","R1","R2","NOT"];
-    function tab(hs,hc){ const rows=order.map(s=>[(s==="S"?"→ ":"")+(FINAL[s]?"*":"")+s, ...cols.map(c=>D[s][c]||"–")]);
-      return table(["state",...colH],rows,{hlRow:hs?order.indexOf(hs):undefined,cellCls:(r,c)=>(hs&&order[r]===hs&&c>0&&cols[c-1]===hc)?"hl":(rows[r][c]==="–"?"dim":"")}); }
-    $("#lx-kw",el).innerHTML=KW.map(k=>`<span class="pill" data-kw="${k}">${k}</span>`).join("");
-    let player;
-    function run(){
-      const w=[...$("#lx-in",el).value]; const frames=[]; const toks=[];
-      let s="S", pos=0, ls=0, lastAcc=null;
-      frames.push({s:"S",pos:0,ls:0,toks:[],msg:"Start in state <b>S</b>. The scanner reads one character at a time and follows δ."});
-      let guard=0;
-      while(pos<=w.length && guard++<3000){
-        const c=w[pos]; const nx=c==null? null : step(s,c);
-        if(s==="S" && c!=null && cls(c)==="space"){ pos++; ls=pos; frames.push({s:"S",pos,ls,edge:"S→S",toks:[...toks],msg:"Whitespace: δ(S, space) = S. It separates tokens and is skipped."}); continue; }
-        if(nx){ const from=s; s=nx; pos++; if(FINAL[s]) lastAcc={s,pos}; frames.push({s,pos,ls,edge:from+"→"+s,toks:[...toks],msg:`δ(${from}, '<b>${esc(c)}</b>') = <b>${s}</b> &nbsp;<span class="faint">(character class: ${cls(c)})</span>${FINAL[s]?` · ${s} is accepting`:""}`}); continue; }
-        if(s==="S"){ if(c==null) break; toks.push({type:"ERROR",lex:c}); pos++; ls=pos; frames.push({s:"S",pos,ls,bad:"S",toks:[...toks],newest:true,msg:`No transition from S on '${esc(c)}'. <span class="verdict bad">lexical error</span> The character is reported and skipped.`}); lastAcc=null; continue; }
-        if(FINAL[s]){ const lex=w.slice(ls,pos).join(""); let type=FINAL[s], extra="";
-          if(s==="ID" && KW.includes(lex)){ type="KEYWORD"; extra=` "${esc(lex)}" is in the keyword table → <b>KEYWORD</b>.`; } else if(s==="ID") extra=` Not a keyword → stays <b>ID</b>.`;
-          if(s==="R1" && lex==="=") type="OP";
-          toks.push({type,lex}); frames.push({s,pos,ls,ok:s,toks:[...toks],newest:true,kw:s==="ID"?lex:null,msg:`${c==null?"End of input":`No move from ${s} on '${esc(c)}'`}. ${s} is accepting → emit <b>"${esc(lex)}"</b>.${extra}`});
-          s="S"; ls=pos; lastAcc=null; frames.push({s:"S",pos,ls,toks:[...toks],msg:"Back to S for the next token (the stuck character has not been consumed)."});
-        } else if(lastAcc && lastAcc.pos>ls){ // maximal munch backtrack
-          const lex=w.slice(ls,lastAcc.pos).join(""); toks.push({type:FINAL[lastAcc.s],lex});
-          frames.push({s,pos,ls,bad:s,toks:[...toks],newest:true,msg:`Stuck in non-accepting <b>${s}</b> on '${c==null?"end":esc(c)}'. Back up to the last accepting point: emit <b>"${esc(lex)}"</b> as ${FINAL[lastAcc.s]} and rescan from there.`});
-          pos=lastAcc.pos; s="S"; ls=pos; lastAcc=null; frames.push({s:"S",pos,ls,toks:[...toks],msg:"Back to S, rescanning after the emitted token."});
-        } else { const lex=w.slice(ls,pos).join(""); toks.push({type:"ERROR",lex}); frames.push({s,pos,ls,bad:s,toks:[...toks],newest:true,msg:`Stuck in non-accepting <b>${s}</b>: "${esc(lex)}" is not a valid token.`}); s="S"; ls=pos; lastAcc=null; }
-      }
-      frames.push({s:"S",pos:w.length,ls:w.length,toks:[...toks],done:true,msg:`<span class="verdict ok">done</span> &nbsp;${toks.length} tokens recognised: ${["KEYWORD","ID","INT","DECIMAL","OP","RELOP","ERROR"].map(t=>[t,toks.filter(x=>x.type===t).length]).filter(x=>x[1]).map(x=>x[1]+" "+x[0]).join(", ")}.`});
-      if(player) player.destroy();
-      player=new Player($("#lx-step",el),{frames:frames.length,speed:650,render:i=>{ const f=frames[i];
-        const hn={}; hn[f.s]="act"; if(f.ok) hn[f.ok]="ok"; if(f.bad) hn[f.bad]="bad";
-        G.show(g,{nodes:hn,edges:f.edge?{[f.edge]:"act"}:{}});
-        $("#lx-cap",el).innerHTML=f.msg;
-        $("#lx-tape",el).innerHTML=tapeHTML(w.map(c=>c===" "?"␣":c),{compact:true,cls:k=>k<f.ls?"done":k>=f.ls&&k<f.pos?"lex":k===f.pos?"cur head":""});
-        $("#lx-lex",el).textContent=w.slice(f.ls,f.pos).join("")||EPS;
-        $("#lx-toks",el).innerHTML=f.toks.length? f.toks.map((t,k)=>`<div class="tok ${t.type} ${f.newest&&k===f.toks.length-1?'newest':''}"><small>${t.type}</small>${esc(t.lex)}</div>`).join("") : `<span class="faint small">No tokens yet</span>`;
-        const c=w[f.pos-1]; $("#lx-tab",el).innerHTML=tab(f.edge? f.edge.split("→")[0] : f.s, f.edge&&c!=null? cls(c):null);
-        $$("[data-kw]",el).forEach(p=>p.className="pill"+(f.kw!=null&&p.dataset.kw===f.kw?" ok":"")); }});
-    }
-    $("#lx-go",el).onclick=run; $("#lx-in",el).onkeydown=e=>{ if(e.key==="Enter") run(); };
-    $$("[data-x]",el).forEach(b=>b.onclick=()=>{ $("#lx-in",el).value=b.dataset.x; run(); });
-    run();
-  }});
-
-/* ---------- 1.II FA -> RE by state elimination ---------- */
-defSim({ id:"1-2", set:1, q:"II", unit:"Unit 2", co:"CO2", tool:"JFLAP",
-  short:"FA → RE (state elimination)",
-  title:"Finite automaton → regular expression by state elimination",
-  question:"Convert a finite automaton to a regular expression by eliminating states (JFLAP: Convert FA to RE).",
-  jflap:["Build the FA (or open it) and choose <b>Convert → Convert FA to RE</b>.","JFLAP first makes one final state: add λ-transitions from the old finals into a new final state.","Use the <b>Transition Collapser</b> to merge parallel edges (a, b → a+b).","Click <b>State Collapser</b> on each intermediate state; JFLAP shows the new label R<sub>pq</sub> + R<sub>pk</sub>R<sub>kk</sub>*R<sub>kq</sub>.","With two states left, press <b>Export</b> to get the RE."],
-  build(el){
-    const PRE={
-      hmu:{name:"1 in the 2nd or 3rd position from the end (HMU Ex. 3.6)", states:["A","B","C","D"], start:"A", finals:["C","D"],
-        tr:[["A","0","A"],["A","1","A"],["A","1","B"],["B","0","C"],["B","1","C"],["C","0","D"],["C","1","D"]], pos:{A:[0,0],B:[190,0],C:[380,0],D:[570,0]}},
-      div3:{name:"Binary numbers divisible by 3", states:["0","1","2"], start:"0", finals:["0"], elim:["2","1"],
-        tr:[["0","0","0"],["0","1","1"],["1","1","0"],["1","0","2"],["2","0","1"],["2","1","2"]], pos:{"0":[0,0],"1":[210,0],"2":[420,0]}},
-      ab:{name:"Strings over {a,b} ending in ab", states:["q0","q1","q2"], start:"q0", finals:["q2"],
-        tr:[["q0","a","q1"],["q0","b","q0"],["q1","a","q1"],["q1","b","q2"],["q2","a","q1"],["q2","b","q0"]], pos:{q0:[0,60],q1:[220,0],q2:[440,60]}, curves:{"q2→q0":-40}}};
-    el.innerHTML=layout({
-      toolbar:`<label class="l">Automaton</label><select id="se-p" class="grow">${Object.entries(PRE).map(([k,p])=>`<option value="${k}">${p.name}</option>`).join("")}</select><div style="width:100%">First line gives start then final states. Enter each move as source, symbol, destination.<textarea id="se-in" rows="5" maxlength="700"></textarea><button class="pri" id="se-run">Convert</button><span id="se-error"></span></div>`,
-      views:[{id:"v",html:`<div class="row">${legend([["--act","state being eliminated"],["--accent","new / updated edge"],["--ok","states kept"]])}</div>
-        <div class="vp tall" id="se-g"></div>${narr("se-cap")}<div id="se-step"></div>
-        <div><h4>Regular expression so far</h4><div id="se-res" class="math" style="font-size:15px">…</div></div>`}],
-      tabs:[{id:"w",label:"This step",html:`<div id="se-work" class="dl"></div>`},
-        {id:"r",label:"Rule",html:`<div class="math">To eliminate state s, for every predecessor p and successor q:
-  R'<sub>pq</sub> = R<sub>pq</sub> + R<sub>ps</sub> (R<sub>ss</sub>)* R<sub>sq</sub>
-
-Two states left (q₀ start, q accepting):
-  q₀ ≠ q :  (R + S U* T)* S U*
-     R = q₀→q₀,  S = q₀→q,  T = q→q₀,  U = q→q
-  q₀ = q :  R*</div><p class="small muted">Method (HMU §3.2.2): for each accepting state q, eliminate every state except q₀ and q, apply the two-state formula, then add up the results.</p>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el);
-    const G=gv($("#se-g",el)); let player;
-    const lbl=s=>subq(s); const get=(G,a,b)=>G.E.get(a+"|"+b)||RE.empty;
-    function gtgFrom(p){ const E=new Map(); for(const [a,c,b] of p.tr){ E.set(a+"|"+b, RE.alt(E.get(a+"|"+b)||RE.empty, c===EPS?RE.eps:RE.sym(c))); } return {states:[...p.states], E}; }
-    function workOf(Gr,s){ const out=[]; for(const a of Gr.states) for(const b of Gr.states){ if(a===s||b===s) continue; const ps=get(Gr,a,s), sq=get(Gr,s,b);
-      if(ps.t!=="empty"&&sq.t!=="empty") out.push({p:a,q:b,old:get(Gr,a,b),ps,ss:get(Gr,s,s),sq,nw:RE.alt(get(Gr,a,b),RE.cat(ps,RE.cat(RE.star(get(Gr,s,s)),sq)))}); } return out; }
-    function elim(Gr,s){ const ups=workOf(Gr,s); const E=new Map(Gr.E); ups.forEach(u=>E.set(u.p+"|"+u.q,u.nw));
-      for(const key of [...E.keys()]){ const [a,b]=key.split("|"); if(a===s||b===s) E.delete(key); } return {G:{states:Gr.states.filter(x=>x!==s),E},ups}; }
-    function build(){
-const [[start,...finals],...tr]=$("#se-in",el).value.trim().split(/\n+/).map(l=>l.trim().split(/\s+/));
- const states=uniq([start,...finals,...tr.flatMap(r=>[r[0],r[2]])]);
- if(!finals.length||states.length>6||states.some(x=>!x||!/^[a-zA-Z0-9]{1,8}$/.test(x))||tr.length>24||tr.some(r=>r.length!==3||!/^[a-zA-Z0-9ε]$/.test(r[1])))return $("#se-error",el).textContent="Use up to six states, at least one final, and up to 24 moves with a single letter, digit or ε.";
- $("#se-error",el).textContent="";
- const p={start,states,finals:uniq(finals),tr,pos:Object.fromEntries(states.map((x,i)=>[x,[i*195,i%2*60]]))};const frames=[];let Gr=gtgFrom(p);
-      frames.push({G:Gr,msg:`Start: every edge is read as a regular expression (parallel edges merged with +). Accepting: ${p.finals.map(lbl).join(", ")}.`});
-      for(const s of (p.elim||p.states).filter(s=>s!==p.start && !p.finals.includes(s))){
-        frames.push({G:Gr,cur:s,work:workOf(Gr,s),msg:`Eliminate <b>${lbl(s)}</b> (neither start nor accepting). Every path p → ${lbl(s)} → q becomes one edge p → q.`});
-        const r=elim(Gr,s); Gr=r.G; frames.push({G:Gr,newE:r.ups.map(u=>u.p+"→"+u.q),work:r.ups,msg:`${lbl(s)} removed; <b>${r.ups.length}</b> edge(s) updated (dashed).`}); }
-      const parts=[];
-      for(const f of p.finals){ let H=Gr; const others=H.states.filter(x=>x!==p.start && x!==f);
-        frames.push({G:H,branch:f,partial:parts.map(RE.str),msg:`Branch for accepting state <b>${lbl(f)}</b>: eliminate ${others.length? others.map(lbl).join(", "):"nothing more"}, keeping ${lbl(p.start)}${f!==p.start?" and "+lbl(f):""}.`});
-        for(const s of others){ frames.push({G:H,branch:f,cur:s,work:workOf(H,s),partial:parts.map(RE.str),msg:`(branch ${lbl(f)}) Eliminate <b>${lbl(s)}</b>.`});
-          const r=elim(H,s); H=r.G; frames.push({G:H,branch:f,newE:r.ups.map(u=>u.p+"→"+u.q),work:r.ups,partial:parts.map(RE.str),msg:`(branch ${lbl(f)}) ${lbl(s)} removed.`}); }
-        let res, how;
-        if(f===p.start){ const R=get(H,f,f); res=RE.star(R); how=`q₀ = q, so the expression is R*\nR = ${RE.str(R)}\nR* = ${RE.str(res)}`; }
-        else { const R=get(H,p.start,p.start), S=get(H,p.start,f), Tt=get(H,f,p.start), U=get(H,f,f);
-          res=RE.cat(RE.star(RE.alt(R,RE.cat(S,RE.cat(RE.star(U),Tt)))), RE.cat(S,RE.star(U)));
-          how=`R = ${RE.str(R)}\nS = ${RE.str(S)}\nT = ${RE.str(Tt)}\nU = ${RE.str(U)}\n\n(R + SU*T)* SU* = ${RE.str(res)}`; }
-        parts.push(res);
-        frames.push({G:H,branch:f,two:true,formula:how,partial:parts.map(RE.str),msg:`Two states remain. Apply the formula for accepting state <b>${lbl(f)}</b> → <b>${esc(RE.str(res))}</b>.`}); }
-      const fin=parts.reduce((a,b)=>RE.alt(a,b));
-      frames.push({done:true,final:RE.str(fin),formula:parts.map(x=>"  "+RE.str(x)).join("\n+ ")+"\n\n= "+RE.str(fin),partial:[RE.str(fin)],msg:`<span class="verdict ok">done</span> The regular expression is the <b>sum</b> over all accepting states.`});
-      if(player) player.destroy();
-      player=new Player($("#se-step",el),{frames:frames.length,speed:1400,render:i=>{ const f=frames[i];
-        if(f.done){ G.show({nodes:[{id:"s",label:"q₀",x:0,y:0,start:true},{id:"f",label:"F",x:Math.max(320,textW(f.final,12.5)+80),y:0,final:true}],edges:[{from:"s",to:"f",label:f.final}]},{nodes:{s:"ok",f:"ok"},edges:{"s→f":"ok"}}); }
-        else { const Gs=f.G; const g={nodes:p.states.map(s=>({id:s,label:lbl(s),x:p.pos[s][0],y:p.pos[s][1],start:s===p.start,final:p.finals.includes(s)})),edges:[]};
-          for(const [k,r] of Gs.E){ const [a,b]=k.split("|"); g.edges.push({from:a,to:b,label:RE.str(r),curve:(p.curves||{})[a+"→"+b]}); }
-          const hide=new Set(p.states.filter(s=>!Gs.states.includes(s))); const hn={}, he={};
-          if(f.cur){ hn[f.cur]="act"; g.edges.forEach(e=>{ if(e.from===f.cur||e.to===f.cur) he[e.from+"→"+e.to]="set"; }); }
-          (f.newE||[]).forEach(k=>he[k]="new"); if(f.two) Gs.states.forEach(s=>hn[s]="ok");
-          G.show(g,{nodes:hn,edges:he,hide,token:false}); }
-        $("#se-cap",el).innerHTML=f.msg;
-        $("#se-work",el).innerHTML = f.work&&f.work.length? f.work.map(u=>`<div style="margin-bottom:6px">R'<sub>${lbl(u.p)}${lbl(u.q)}</sub> = ${esc(RE.str(u.old))} + (${esc(RE.str(u.ps))})(${esc(RE.str(u.ss))})*(${esc(RE.str(u.sq))})<br>&nbsp;&nbsp;&nbsp;= <b style="color:var(--accent)">${esc(RE.str(u.nw))}</b></div>`).join("")
-          : f.formula? `<div style="white-space:pre-wrap">${esc(f.formula)}</div>` : `<div class="dimmed">Nothing to compute on this step.</div>`;
-        $("#se-res",el).textContent = f.partial&&f.partial.length? f.partial.join("   +   ") : "…"; }});
-    }
-const load=()=>{const p=PRE[$("#se-p",el).value];$("#se-in",el).value=[[p.start,...p.finals],...p.tr].map(r=>r.join(" ")).join("\n");build()};$("#se-p",el).onchange=load;$("#se-run",el).onclick=build;load();
-  }});
-
-/* ---------- 1.III Dangling else ---------- */
-defSim({ id:"1-3", set:1, q:"III", unit:"Unit 3", co:"CO3", tool:"JFLAP",
-  short:"Dangling-else ambiguity",
-  title:"Dangling-else ambiguity",
-  question:"Show two parse trees for a nested if-if-else, then write an unambiguous grammar (JFLAP Brute Force Parser).",
-  jflap:["<b>Grammar</b> → enter S → iEtS | iEtSeS | a and E → b.","<b>Input → Brute Force Parse</b>, type <span class='mono'>ibtibtaea</span>, press Start.","Switch the view to <b>Derivation Tree</b>. JFLAP shows one tree; the second comes from the other leftmost derivation (shown here).","Enter the matched/unmatched grammar and parse the same string: only one tree exists."],
- build:s1_cfg});
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* ---------- 1.IV PDA: final state -> empty stack ---------- */
-defSim({ id:"1-4", set:1, q:"IV", unit:"Unit 4", co:"CO4", tool:"JFLAP",
-  short:"PDA final state → empty stack",
-  title:"PDA acceptance: final state → empty stack",
-  question:"Convert a PDA that accepts by final state into one that accepts by empty stack, and test both on the same strings.",
-  jflap:["Build P<sub>F</sub> as an NPDA (JFLAP's default acceptance is final state).","Build P<sub>N</sub> with the extra states p₀ and p and the bottom marker X₀.","<b>Input → Multiple Run</b> on both machines with the same strings.","For P<sub>N</sub>, choose acceptance <b>by empty stack</b> in the dialog JFLAP shows before running."],
-  build(el){
-el.innerHTML='<div class="card"><p>First line gives start, bottom symbol and final states. Each move gives source, input, top, destination and replacement (top first). Use ε for empty. Reserve X, p and p0 for conversion.</p><textarea rows="6" maxlength="1000">q0 Z q2\nq0 0 Z q0 0Z\nq0 0 0 q0 00\nq0 1 0 q1 ε\nq1 1 0 q1 ε\nq1 ε Z q2 Z</textarea><button class="pri">Convert PDA</button><p role="status"></p></div><section></section>';
- const host=$("section",el), button=$("button",el);
- let cleanup;
- button.onclick=()=>{
- const status=$("p[role]",el);
- try{
- const [[start,Z0,...finals],...rows]=$("textarea",el).value.trim().split(/\n+/).map(l=>l.trim().split(/\s+/));
- const states=uniq([start,...finals,...rows.flatMap(r=>[r[0],r[3]])]);
- if(!finals.length||!Z0||!/^[a-zA-WY-Z0-9]$/.test(Z0)||states.length>8||states.some(q=>!q||!/^[A-Za-z0-9]{1,8}$/.test(q)||["p","p0"].includes(q))||rows.length>25||rows.some(r=>r.length!==5||!/^[a-zA-Z0-9ε]$/.test(r[1])||!/^[a-zA-WY-Z0-9]$/.test(r[2])||!/^([a-zA-WY-Z0-9]{1,4}|ε)$/.test(r[4])))throw Error("Check the header and five fields per move. Use letters or digits, up to 8 states and 25 moves.");
- const PF={start,Z0,states,finals,delta:rows.map(r=>T(...r))};
- const alpha=uniq([Z0,"X",...rows.flatMap(r=>[r[2],...r[4]])]).filter(x=>x!==EPS);
- cleanup?.();status.textContent="";cleanup=mount.call(this,host,PF,alpha)
- }catch(e){status.textContent=e.message}
- };button.click();
- function mount(el,PF,alpha){
-const PN={states:["p0",...PF.states,"p"],start:"p0",Z0:"X",finals:[],delta:[T("p0",EPS,"X",PF.start,PF.Z0+"X"),...PF.delta,...[...PF.finals,"p"].flatMap(q=>alpha.map(x=>T(q,EPS,x,"p","")))]};
-const graph=m=>pdaGraph(m,Object.fromEntries(m.states.map((q,i)=>[q,[i*190,i%2*55]]))),gF=graph(PF),gN=graph(PN);
-    el.innerHTML=layout({
-      views:[{id:"c",label:"Construction",html:`<div class="cols2"><div><h4>P<sub>F</sub>: Original PDA by final state</h4><div class="vp sm" id="fn-gf"></div></div><div><h4>P<sub>N</sub>: same language by empty stack</h4><div class="vp sm" id="fn-gn"></div></div></div>
-          ${narr("fn-cap")}<div id="fn-step"></div>`},
-        {id:"r",label:"Run & compare",html:`<div class="row"><span class="l">String</span><div id="fn-pick" class="row"></div><span class="grow"></span><span id="fn-v"></span></div>
-          <div class="cols2"><div><h4>P<sub>F</sub> · accept in a final state after all input</h4><div class="vp sm" id="fn-gf2"></div><div class="row nw" style="align-items:flex-start;margin-top:8px"><div class="trace grow" id="fn-tf"></div><div id="fn-sf"></div></div></div>
-            <div><h4>P<sub>N</sub> · accept when the stack is empty</h4><div class="vp sm" id="fn-gn2"></div><div class="row nw" style="align-items:flex-start;margin-top:8px"><div class="trace grow" id="fn-tn"></div><div id="fn-sn"></div></div></div></div>
-          ${narr("fn-rcap")}<div id="fn-tstep"></div>`}],
-      tabs:[{id:"s",label:"Test strings",html:`<div class="row nw"><input type="text" maxlength="850" id="fn-list" class="grow" value="0011, 01, 000111, 001, 011, 0101, ε"><button class="pri" id="fn-run">Run</button></div>
-          <div id="fn-tab" style="margin-top:10px"></div><p class="small muted">Click a row to trace it. The last column tests the original PDA by empty stack.</p>`},
-        {id:"x",label:"Why X₀?",html:`<p class="small">X₀ is a new bottom marker under Z₀. If P<sub>F</sub> empties its own stack <b>without</b> reaching an accepting state, P<sub>N</sub> must not accept by accident: X₀ is still there, and only the drain state p can pop it. P<sub>N</sub> enters p only from an accepting state of P<sub>F</sub>.</p><div class="callout">L(P<sub>F</sub>) = N(P<sub>N</sub>) (HMU Theorem 6.11)</div>`},
-        {id:"d",label:"δ",html:`<h4>P<sub>F</sub></h4><div class="dl">${PF.delta.map(t=>`<div>${deltaStr(t)}</div>`).join("")}</div><h4>Added in P<sub>N</sub></h4><div class="dl">${PN.delta.filter(t=>!PF.delta.includes(t)).map(t=>`<div>${deltaStr(t)}</div>`).join("")}</div>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el);
-    staticGraph($("#fn-gf",el),gF); const GN=gv($("#fn-gn",el));
-    const cons=[
-      {hide:["p0","p"],msg:"Start from P<sub>F</sub>'s states and moves."},
-{hide:["p"],e:{["p0→"+PF.start]:"new"},n:{p0:"act"},msg:"Push the original bottom symbol above X and enter the old start state."},
-{n:{p:"act"},msg:"Every final state can now enter p by popping any stack symbol."},
-      {e:{"p→p":"new"},n:{p:"act"},msg:"In the drain state <b>p</b> add δ<sub>N</sub>(p, ε, Y) = {(p, ε)} for every Y: pop until the stack is empty."},
-      {n:{p0:"ok",p:"ok"},msg:"<span class='verdict ok'>done</span> P<sub>N</sub> empties its stack <b>exactly when</b> P<sub>F</sub> reaches an accepting state."}];
-    const construction=new Player($("#fn-step",el),{frames:cons.length,speed:1600,render:i=>{ const c=cons[i]; GN.show(gN,{hide:new Set(c.hide||[]),edges:c.e||{},nodes:c.n||{},token:false}); $("#fn-cap",el).innerHTML=c.msg; }});
-    const GF2=gv($("#fn-gf2",el)), GN2=gv($("#fn-gn2",el)); let tstep, list=[];
-    function trace(w){
-      $$("#fn-pick button",el).forEach(b=>b.classList.toggle("on",b.dataset.w===w));
-      const rF=runPDA(PF,w,"F",{dedupe:true,maxStack:180}), rN=runPDA(PN,w,"N",{dedupe:true,maxStack:180}); const pF=bestPath(rF), pN=bestPath(rN); const n=Math.max(pF.length,pN.length);if([rF,rN].some(r=>r.accept<0&&(r.truncated||r.nodes.some(x=>x.st.length>=177)))){tstep?.destroy();$("#fn-v",el).textContent="Inconclusive at 600 nodes or 180 stack symbols. Previous trace retained.";return}
-      $("#fn-v",el).innerHTML=`P<sub>F</sub> ${rF.accept>=0?'<span class="verdict ok">accept</span>':'<span class="verdict bad">reject</span>'} &nbsp; P<sub>N</sub> ${rN.accept>=0?'<span class="verdict ok">accept</span>':'<span class="verdict bad">reject</span>'}`;
-      if(tstep) tstep.destroy();
-      tstep=new Player($("#fn-tstep",el),{frames:n,speed:850,render:i=>{
-        const show=(r,p,box,stk,G,g)=>{ const k=Math.min(i,p.length-1); const nd=r.nodes[p[k]];
-          $(box,el).innerHTML=p.map((id,j)=>`<div class="${j===k?'cur':j>k?'fut':''}">${j?"⊢ ":"&nbsp;&nbsp;"}${esc(idStr(r.nodes[id],r.w))}${j===p.length-1?(r.accept>=0?' <b style="color:var(--ok)">✓</b>':' <b style="color:var(--bad)">✗ stuck</b>'):""}</div>`).join("");
-          $(stk,el).innerHTML=stackHTML(nd.st);
-          G.show(g,{nodes:{[nd.q]:k===p.length-1?(r.accept>=0?"ok":"bad"):"act"},edges:nd.t&&k===i?{[nd.t.q+"→"+nd.t.p]:"act"}:{}}); return nd; };
-        const a=show(rF,pF,"#fn-tf","#fn-sf",GF2,gF), b=show(rN,pN,"#fn-tn","#fn-sn",GN2,gN);
-        const t=b.t; $("#fn-rcap",el).innerHTML = i===0? `Both machines start. P<sub>N</sub> has the extra marker X₀ at the bottom.` : i>=n-1? `P<sub>F</sub> ${rF.accept>=0?"accepts":"rejects"}; P<sub>N</sub> ${rN.accept>=0?"empties its stack":"cannot empty its stack"}. Both give the <b>same answer</b>.` : t? `P<sub>N</sub> uses ${deltaStr(t)}${t.p==="p"&&t.q!=="p"?" → drain begins":""}.` : ""; }}); }
-    function runAll(){ list=$("#fn-list",el).value.split(",").map(s=>s.trim()).map(s=>s===EPS||s==="eps"?"":s);
-if(list.length>20||list.some(w=>!/^[A-Za-z0-9]{0,40}$/.test(w)))return toast("Use up to 20 words of at most 40 letters or digits.");const check=(m,w,mode)=>{const r=runPDA(m,w,mode,{dedupe:true,maxStack:180});return r.accept>=0?"✓":r.truncated||r.nodes.some(x=>x.st.length>=177)?"? limit":"✗"}; const rows=list.map(w=>[w||EPS,check(PF,w,"F"),check(PN,w,"N"),check(PF,w,"N")]);
-      $("#fn-tab",el).innerHTML=table(["w","P<sub>F</sub> final","P<sub>N</sub> empty","P<sub>F</sub> empty"],rows,{click:true,cellCls:(r,c)=>c>0?(rows[r][c]==="✓"?"ok":"bad"):""});
-      $$("#fn-tab tr[data-r]",el).forEach(tr=>tr.onclick=()=>{ switchPane(el,"v","r"); trace(list[+tr.dataset.r]); });
-      $("#fn-pick",el).innerHTML=list.slice(0,7).map(w=>`<button class="chipbtn" data-w="${esc(w)}">${esc(w||EPS)}</button>`).join("");
-      $$("#fn-pick button",el).forEach(b=>b.onclick=()=>trace(b.dataset.w));
-      trace(list[0]); }
-    $("#fn-run",el).onclick=runAll; runAll();
-return ()=>{construction.destroy();tstep?.destroy()}; } }});
-
-/* ---------- 1.V CYK ---------- */
-defSim({ id:"1-5", set:1, q:"V", unit:"Unit 5", co:"CO5", tool:"JFLAP",
-  short:"CYK on a CNF grammar",
-  title:"CYK membership algorithm on a CNF grammar",
-  question:"Run the CYK algorithm on a grammar in Chomsky Normal Form (JFLAP: CYK Parse).",
-  jflap:["Enter the CNF grammar in the <b>Grammar</b> editor.","<b>Input → CYK Parse</b>, type the string and press Start.","Step through: JFLAP fills the triangle of variable sets the same way."],
-  build(el){
-    el.innerHTML=layout({
-      toolbar:`<label class="l">w</label><input type="text" id="cy-w" value="baaba" style="width:140px"><button class="pri" id="cy-go">Run CYK</button><button class="chipbtn" data-x="baaba">baaba</button><button class="chipbtn" data-x="ababa">ababa</button><button class="chipbtn" data-x="aab">aab</button><span id="cy-err" class="err"></span>`,
-      views:[{id:"v",html:`<div class="row"><span class="small muted">X<sub>ij</sub> = set of variables that derive a<sub>i</sub>…a<sub>j</sub>. Rows are substring lengths.</span><span class="grow"></span>${legend([["--act","cell being filled"],["--accent","cells used"]])}</div>
-        <div class="vp mid" id="cy-tab"></div>${narr("cy-cap")}<div id="cy-step"></div>`}],
-      tabs:[{id:"p",label:"Pairs checked",html:`<div id="cy-work" class="dl"></div>`},
-        {id:"g",label:"Grammar",html:`<p class="small muted">CNF: every rule is A → BC or A → a.</p><textarea id="cy-g" rows="5">S -> AB | BC
-A -> BA | a
-B -> CC | b
-C -> AB | a</textarea><div class="row" style="margin-top:8px"><button class="pri" id="cy-apply">Apply grammar</button><span class="small faint">HMU Example 7.34</span></div>`},
-        {id:"r",label:"Rule",html:`<div class="math">X<sub>ii</sub> = { A | A → aᵢ }
-X<sub>ij</sub> = { A | A → BC, B ∈ X<sub>ik</sub>, C ∈ X<sub>k+1,j</sub>, i ≤ k &lt; j }
-w ∈ L(G)  ⇔  S ∈ X<sub>1n</sub></div><p class="small muted">Time O(n³·|G|): dynamic programming over all substrings.</p>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el); let player;
-    function go(){ let G; try{ G=parseCFG($("#cy-g",el).value); $("#cy-err",el).textContent=""; }catch(e){ $("#cy-err",el).textContent=e.message; return; }
-      for(const A of G.order) for(const r of G.P[A]) if(!((r.length===1&&!G.isNT(r[0]))||(r.length===2&&G.isNT(r[0])&&G.isNT(r[1])))){ $("#cy-err",el).textContent=`Not CNF: ${A} → ${r.join("")}`; return; }
-      const w=[...$("#cy-w",el).value.trim()], n=w.length; if(n>18||/[<>]/.test(w.join(""))||G.order.some(x=>!/^\w+$/.test(x))||$("#cy-g",el).value.length>900){$("#cy-err",el).textContent="Use up to 18 symbols without angle brackets, simple variable names and 900 grammar characters.";return}if(!n){ $("#cy-err",el).textContent="Enter a string"; return; }
-      const X={}; const k=(i,j)=>i+","+j; const frames=[{start:true,snapshot:{}}];
-      for(let len=1;len<=n;len++) for(let i=1;i+len-1<=n;i++){ const j=i+len-1; const S=new Set(), work=[];
-        if(len===1){ for(const A of G.order) for(const r of G.P[A]) if(r.length===1&&r[0]===w[i-1]){ S.add(A); work.push(`${A} → ${w[i-1]}`);} }
-        else for(let m=i;m<j;m++){ const L=X[k(i,m)], R=X[k(m+1,j)]; const found=[];
-            for(const A of G.order) for(const r of G.P[A]) if(r.length===2 && L.has(r[0]) && R.has(r[1])){ S.add(A); found.push(`${A}→${r.join("")}`); }
-            work.push({m,L:[...L],R:[...R],found,src:[k(i,m),k(m+1,j)]}); }
-        X[k(i,j)]=S; frames.push({i,j,S:[...S],work,snapshot:Object.fromEntries(Object.entries(X).map(([a,b])=>[a,[...b]]))}); }
-      const acc=X[k(1,n)].has(G.start); frames.push({done:true,snapshot:frames[frames.length-1].snapshot});
-      if(player) player.destroy();
-      player=new Player($("#cy-step",el),{frames:frames.length,speed:900,render:fi=>{ const f=frames[fi]; const src=new Set();
-        if(f.work) f.work.forEach(x=>{ if(x.found&&x.found.length) x.src.forEach(s=>src.add(s)); });
-        let h=`<table class="t" style="width:auto">`;
-        for(let len=n;len>=1;len--){ h+=`<tr><th>len ${len}</th>`; for(let i=1;i<=n-len+1;i++){ const j=i+len-1, key=k(i,j), v=f.snapshot[key];
-            const cl=(!f.done&&f.i===i&&f.j===j)?"hl": src.has(key)?"newc": (f.done&&len===n)?(acc?"ok":"bad"):"";
-            h+=`<td class="${cl}" style="min-width:78px;height:50px">${v?(v.length?"{"+v.join(",")+"}":"∅"):""}<div class="faint" style="font-size:10px">X<sub>${i}${j}</sub></div></td>`; }
-          for(let p=0;p<len-1;p++) h+=`<td style="border:none;background:transparent"></td>`; h+=`</tr>`; }
-        h+=`<tr><th></th>${w.map((c,ii)=>`<th style="font-size:15px;font-family:var(--mono)">${c}<div style="font-size:10px">a<sub>${ii+1}</sub></div></th>`).join("")}</tr></table>`;
-        $("#cy-tab",el).innerHTML=h;
-        if(f.start){ $("#cy-cap",el).innerHTML=`Fill the triangle bottom-up: first single letters, then substrings of length 2, 3, … up to the whole string (length ${n}).`; $("#cy-work",el).innerHTML=""; return; }
-        if(f.done){ $("#cy-cap",el).innerHTML= acc? `${G.start} ∈ X<sub>1${n}</sub> <span class="verdict ok">w = ${w.join("")} ∈ L(G)</span>` : `${G.start} ∉ X<sub>1${n}</sub> <span class="verdict bad">w = ${w.join("")} ∉ L(G)</span>`; $("#cy-work",el).innerHTML=""; return; }
-        $("#cy-cap",el).innerHTML= f.i===f.j? `Bottom row: X<sub>${f.i}${f.j}</sub> = variables with a rule A → '${w[f.i-1]}' = <b>{${f.S.join(", ")}}</b>` : `X<sub>${f.i}${f.j}</sub>: try every split k, pairing X<sub>${f.i}k</sub> with X<sub>k+1,${f.j}</sub> → <b>${f.S.length?"{"+f.S.join(", ")+"}":"∅"}</b>`;
-        $("#cy-work",el).innerHTML= f.i===f.j? (f.work.map(x=>`<div>${esc(x)}</div>`).join("")||"<div class='dimmed'>no rule</div>") :
-          f.work.map(x=>`<div class="${x.found.length?'hl':''}">k=${x.m}: {${x.L.join(",")}}·{${x.R.join(",")}} ⇒ ${x.found.length? x.found.join(", ") : "no rule"}</div>`).join(""); }});
-    }
-    $("#cy-go",el).onclick=go; $("#cy-apply",el).onclick=()=>{ go(); switchPane(el,"t","p"); };
-    $("#cy-w",el).onkeydown=e=>{ if(e.key==="Enter") go(); };
-    $$("[data-x]",el).forEach(b=>b.onclick=()=>{ $("#cy-w",el).value=b.dataset.x; go(); }); go();
-  }});
-
-/* ============================== SET 2 ============================== */
-
-
-
-function s1_cfg(el){
- el.innerHTML='<div class="card"><h3>Find two leftmost derivations</h3><p>One rule per line. Use spaces between tokens for multi-letter names, ε for empty. Leave the word blank to search for a witness.</p><textarea rows="4" maxlength="1200"></textarea><div class="row"><input type="text" placeholder="Word (optional)" maxlength="60"><button class="pri">Check grammar</button></div><div class="row"></div><p role="status"></p><section></section><article class="cols2"></article></div>';
- const box=$("textarea",el), w=$("input",el), status=$("p[role]",el), out=$("article",el);
- let player;
- function run(){
-  player?.destroy();out.innerHTML=$("section",el).innerHTML="";
-  try{
-   const spaced=box.value.split(/\n|\|/).some(x=>/\s/.test(x.split(/->|→/).pop().trim()));
-   const g=parseCFG(box.value,{spaced}),target=w.value.trim().replace(/^ε$/,"").replace(/\s/g,""), seen=new Map(), queue=[{a:[g.start],path:[]}];
-   let hits=[], limit=false, checks=0;
-   outer:for(let k=0;k<queue.length;k++){
-    const {a,path}=queue[k],i=a.findIndex(g.isNT);
-    if(i<0){
-     const key=a.join("");
-     if(w.value.trim()&&target!==key)continue;
-     if(seen.has(key)){hits=[seen.get(key),path];status.textContent="Ambiguous. Two trees produce "+(key||EPS)+".";break}
-     seen.set(key,path);continue
-    }
-    if(path.length>=28||a.length>60){limit=true;continue}
-    if(w.value.trim()&&!target.startsWith(a.slice(0,i).join("")))continue;
-    for(const r of new Set(g.P[a[i]].map(x=>JSON.stringify(x)))){
-     if(++checks>45000||queue.length>=18000){limit=true;break outer}
-     const rhs=JSON.parse(r),next=[...a.slice(0,i),...rhs,...a.slice(i+1)];
-     if(w.value.trim()&&next.filter(x=>!g.isNT(x)).join("").length>target.length)continue;
-     queue.push({a:next,path:[...path,{rhs,next}]})
-    }
+// Introductory exercises share a trace model with the guided walkthrough.
+function courseTrace(id,param,w){
+ const frames=[],unit=+id[2],set=+id[0];
+ function requireInput(ok,msg){if(!ok)throw Error(msg)}
+ function add(label,note,cells=[],active=-1,tree=null){
+   frames.push({label,note,cells:[...cells],active,tree});
+ }
+ function finish(ok,note){add(ok?"Accepted":"Rejected",note);return frames}
+ const valid=s=>/^[a-z0-9]*$/.test(s);
+ requireInput(param.length<=500&&w.length<=40,"Use at most 500 characters for the rules and 40 for the input.");
+ if(unit===1){
+   const mod=set===1,ending=set===4;
+   requireInput(mod?/^[2-9]$/.test(param)&&/^[01]+$/.test(w):valid(param)&&param.length>=1&&param.length<=(ending?1:8)&&valid(w),mod?"Choose a divisor from 2 to 9 and enter a nonempty binary number.":"Use lowercase letters or digits. Check the pattern length.");
+   const end=mod?0:param.length;
+   let state=0;
+   const name=q=>mod?"r"+q:subq("q"+q);
+   const delta=(q,c)=>{
+     if(mod)return (q*2+Number(c))%Number(param);
+     if(ending)return +(c===param);
+     if(q===end)return q;
+     const t=param.slice(0,q)+c;
+     for(let k=Math.min(end,t.length);k>0;k--)if(t.endsWith(param.slice(0,k)))return k;
+     return 0;
+   };
+   const alpha=mod?["0","1"]:uniq([...param,...w,...(/^[01]+$/.test(param+w)?["0","1"]:[])]);
+   const nodes=Array.from({length:mod?+param:end+1},(_,q)=>({id:name(q),label:name(q),x:q*145,y:q%2*55,start:q===0,final:q===end}));
+   const edges=nodes.flatMap((n,q)=>alpha.map(c=>({from:n.id,to:name(delta(q,c)),label:c})));
+   const graph={nodes,edges};
+   function mark(prev){Object.assign(frames.at(-1),{graph,state:name(state),prev:prev==null?null:name(prev)})}
+   add(name(0),mod?"Start with remainder zero.":"Start with no match.",w);mark();
+   for(const [i,c] of [...w].entries()){
+     const old=state;state=delta(state,c);
+     add(name(state),mod?"("+old+" × 2 + "+c+") mod "+param+" = "+state:"Read "+c+". "+(ending?(state?"The last symbol matches.":"The last symbol differs."):state===end?"Pattern found. Stay in the final state.":"Matched prefix length "+state+"."),w,i);mark(old)
    }
-   if(!hits.length){
-    status.textContent=(seen.size?"Found "+seen.size+" distinct word(s). ":"No completed parse. ")+"No ambiguity witnessed. "+(limit?"Search limit reached (28 steps, 60 symbols, 18,000 forms or 45,000 attempts). ":"")+"A missing witness does not prove unambiguity.";
-    if(!seen.size)return;hits=[seen.values().next().value];
+   finish(state===end,"Input finished in "+name(state)+". "+(mod?"Remainder "+state+".":ending?"Required final symbol is "+param+".":"Target pattern is "+param+"."));mark();return frames
+ }
+ if(unit===2){
+   const re=param.replace(/\s/g,"").replaceAll("|","+");
+   requireInput(re.length<=35&&/^[a-z0-9+()*ε]+$/.test(re)&&!/(^|[+(])[+*)]|[+(]$/.test(re)&&valid(w),"Use letters, digits, ε, +, * and balanced parentheses. Limit the expression to 35 symbols.");
+   const machine=reToENFA(RE.parse(re));
+   let states=eclose(machine,[machine.start]);
+   add(re,"Start before the first symbol. The whole word must match.",w);
+   for(let i=0;i<w.length;i++){
+     states=eclose(machine,nfaMove(machine,states,w[i]));
+     const prefix=w.slice(0,i+1);
+     add(prefix,!states.size?"No path can read "+w[i]+" here.":states.has(machine.finals[0])?"The prefix matches. Check for more input.":"Read "+w[i]+". More symbols are needed.",w,i);
+     if(!states.size)break;
    }
-   player=new Player($("section",el),{frames:1+Math.max(...hits.map(x=>x.length)),render:n=>{
-    out.innerHTML=hits.map((p,j)=>{
-     const tree={label:g.start},todo=[tree];
-     for(const {rhs} of p.slice(0,n)){
-      const node=todo.shift();
-      node.children=(rhs.length?rhs:[EPS]).map(label=>({label,term:!g.isNT(label)}));
-      todo.unshift(...node.children.filter(x=>!x.term))
+   const ok=states.has(machine.finals[0]);
+   return finish(ok,(w||EPS)+(ok?" matches ":" does not match ")+re+".")
+ }
+ if(unit===3||unit===5&&set!==3){
+   const rules=[];
+   for(const line of param.split(/\n|;/).filter(x=>x.trim())){
+     const m=line.replace(/\s/g,"").match(/^([A-Z])(?:->|→)([A-Za-z0-9ε|]+)$/);
+     requireInput(m,"Write one rule per line, for example S -> aA | b.");
+     for(const r of m[2].split("|")){
+       requireInput(/^(?:[a-zA-Z0-9]+|ε)$/.test(r),"Write ε for an empty alternative.");
+       rules.push([m[1],r]);
      }
-     return '<div style="min-width:0"><h4>Tree '+(j+1)+'</h4><div class="math">'+esc([g.start,...p.slice(0,n).map(x=>x.next.join(" ")||EPS)].join(" ⇒ "))+'</div><div class="tree" style="overflow:auto">'+renderTree(tree)+'</div></div>'
-    }).join("")
-   }});
-  }catch(e){status.textContent="Check the production syntax. "+e.message}
+   }
+   requireInput(rules.length&&rules.length<=24,"Enter between 1 and 24 alternatives.");
+   const start=rules[0][0];
+   if(unit===5){
+     let all=true;const cnf=set===4;
+     add(start,"Check every right-hand side separately.");
+     for(const [l,r] of rules){
+       const ok=r===EPS?l===start&&!rules.some(t=>t[1].includes(start)):cnf?/^([A-Z]{2}|[a-z0-9])$/.test(r):/^[a-z0-9][A-Z]*$/.test(r);
+       all=all&&ok;
+       add(l+" → "+r,ok?"Valid form. "+(r===EPS?"Start-symbol exception.":cnf?r.length===1?"One terminal.":"Two variables.":"One terminal, then only variables."):"Invalid form. "+(cnf?"Use two variables or one terminal.":"Start with a terminal followed only by variables."),r);
+     }
+     return finish(all,all?"Every rule has the required shape.":"At least one rule fails the shape test.")
+   }
+   requireInput(valid(w),"Use lowercase letters and digits for the word.");
+   const vars=new Set(rules.map(r=>r[0]));
+   requireInput(rules.every(([,r])=>[...r].every(c=>!/[A-Z]/.test(c)||vars.has(c))),"Define each uppercase variable used on the right.");
+   const queue=[{s:start,path:[]}],seen=new Set([start]);let hit,limited=false;
+   for(let i=0;i<queue.length;i++){
+     const {s,path}=queue[i];
+     if(s===w){hit=path;break}
+     const k=s.search(/[A-Z]/);if(k<0)continue;
+     for(const [l,r] of rules)if(l===s[k]){
+       const t=s.slice(0,k)+(r===EPS?"":r)+s.slice(k+1);
+       if(seen.has(t)||!w.startsWith(t.match(/^[^A-Z]*/)[0])||t.replace(/[A-Z]/g,"").length>w.length)continue;
+       if(t.length>60||path.length>=45||queue.length>=5000){limited=true;continue}
+       seen.add(t);queue.push({s:t,path:[...path,[l,r,t]]})
+     }
+   }
+   let root={label:start},leaves=[root];
+   add(start,"Begin with the first variable.",start,-1,structuredClone(root));
+   if(!hit){
+     for(const [l,r] of rules.filter(([l])=>l===start))add(l+" → "+r,"This starting choice produced no complete match in the search.",r);
+     if(limited){add("Inconclusive","Reached the limit of 5,000 forms, 45 steps or 60 symbols.");return frames}
+     return finish(false,"No derivation produces "+(w||EPS)+".")
+   }
+   for(const [l,r,t] of hit){
+     const k=leaves.findIndex(n=>n.label===l),children=[...r].map(c=>({label:c,term:!vars.has(c)}));
+     leaves[k].children=children;leaves.splice(k,1,...(r===EPS?[]:children));
+     add(t||EPS,"Apply "+l+" → "+r+" to the leftmost variable.",t,k,structuredClone(root));
+   }
+   finish(true,"The leaves spell "+(w||EPS)+".");frames.at(-1).tree=root;return frames
  }
- $("button",el).onclick=run;
- for(const [name,rules,word] of [["Nested if","S -> iEtS | iEtSeS | a\nE -> b","ibtibtaea"],["Nearest else","S -> M | U\nM -> iEtMeM | a\nU -> iEtS | iEtMeU\nE -> b","ibtibtaea"],["Expressions","E -> E + E | E * E | id","id+id*id"]]){
-  const b=document.createElement("button");b.className="chipbtn";b.textContent=name;b.onclick=()=>{box.value=rules;w.value=word;run()};$$(".row",el)[1].append(b)
+ if(unit===4){
+   const stack=[];let pop=false;
+   requireInput(param.length===(set===3?1:2)&&new Set(param).size===param.length&&/^[a-z0-9(){}\[\]]+$/.test(param),"Check the symbols. A pair must contain two different characters.");
+   requireInput(set===3?valid(w):[...w].every(c=>param.includes(c)),"Use only the allowed input symbols.");
+   function log(note,i){add(stack.slice().reverse().join("")||EPS,note,w,i);frames.at(-1).stack=stack.slice().reverse()}
+   log("Start with an empty stack. The newest item is on top.",-1);
+   for(const [i,c] of [...w].entries()){
+     if(set===3&&c===param){
+       if(pop)return finish(false,"A second separator is not allowed.");
+       pop=true;log("Separator found. Switch to matching.",i);continue
+     }
+     if(set===3?!pop:c===param[0]){
+       if(set===1&&pop)return finish(false,"The first symbol cannot return after popping begins.");
+       stack.push(c);log("Push "+c+".",i)
+     }else{
+       pop=true;if(!stack.length||set===3&&stack.at(-1)!==c)return finish(false,"No matching stack symbol for "+c+" at position "+(i+1)+".");
+       log("Pop "+stack.pop()+" after reading "+c+".",i)
+     }
+   }
+   if(set===3&&!pop)return finish(false,"Missing separator.");
+   return finish(!stack.length,stack.length?"Unmatched symbols remain.":"The input and stack are both empty.")
  }
- $(".chipbtn",el).click()
+ const tiles=param.split(/\n|;/).filter(x=>x.trim()).map(x=>x.trim().split("/"));
+ requireInput(tiles.length>0&&tiles.length<=10&&tiles.every(t=>t.length===2&&t.every(x=>valid(x)&&x.length&&x.length<=10)),"Enter up to 10 tiles as top/bottom, one per line. Each side needs 1–10 letters or digits.");
+ requireInput(/^\d+([ ,]+\d+)*$/.test(w),"Enter tile numbers such as 1,2.");
+ let a="",b="";add("ε / ε","Start with two empty rows.");
+ for(const k of w.split(/[ ,]+/)){
+   const tile=tiles[Number(k)-1];requireInput(tile,"Choose a listed tile number.");
+   a+=tile[0];b+=tile[1];add(a+" / "+b,"Append tile "+k+" to both rows.",[a,b]);
+ }
+ return finish(a===b,a===b?"The two rows match.":"This sequence fails. Other sequences may still work.")
 }
-
-;[
- [
-  "Read a character|Start at S. The letter c begins an identifier.|c → ID",
-  "Follow the loop|Letters and digits keep the scanner inside ID. Keep the longest valid prefix.|count1",
-  "Stop at a boundary|A space ends the name. Restart at S for the next token.|count1 ≥ 10",
-  "Assign token types|Look up complete names in the keyword list. This keeps if2 distinct from if.|if → keyword · if2 → identifier"
- ],
- [
-  "Label each path|A transition consumes its label. Consecutive edges concatenate.|A → a → B → b → C",
-  "Include loops|A loop can repeat zero or more times. Use a star to capture every choice.|a x* b",
-  "Remove the middle state|Replace every path through B with its combined label. Preserve direct paths using union.|A → (c + ax*b) → C",
-  "Combine final states|Each accepting destination contributes a language. Take their union to keep every successful path.|L₁ ∪ L₂"
- ],
- [
-  "Read a nested condition|Let i mean if, b a condition and t then. The token e introduces else.|i b t i b t a e a",
-  "Attach to the inner if|Expand the outer statement without an else. The inner statement consumes the else.|if b then (if b then a else a)",
-  "Attach to the outer if|Use the longer rule first. Two trees for identical text prove ambiguity.|if b then (if b then a) else a",
-  "Force the nearest match|Require a matched then-branch before else. Compare the same word under the nearest-else preset.|S → M or U"
- ],
- [
-  "Observe acceptance|The original machine must finish reading in a final state. Its stack may still hold symbols.|(q₂, ε, Z)",
-  "Protect the bottom|Place X below the original stack. An early pop of Z now leaves X behind.|Z X",
-  "Enter the drain|Only a final state can move to p. An ε transition pops one symbol without reading input.|(q₂, ε, ZX) ⊢ (p, ε, X)",
-  "Empty the stack|Keep popping in p. Unread input still prevents acceptance.|(p, ε, X) ⊢ (p, ε, ε)"
- ],
- [
-  "Check the rules|Use one terminal or two variables on each right side. The first variable starts the grammar.|S → AB · A → a · B → b",
-  "Fill single letters|Write every variable producing each letter. These sets form the bottom row.|a → {A}    b → {B}",
-  "Join adjacent spans|Try every split of the substring. Pair a variable on the left with one on the right.|{A} × {B} → AB",
-  "Inspect the top cell|The rule S → AB adds S to the full span. This proves membership.|ab ∈ L(S)"
- ]
-].forEach((rows,i)=>{SIMS.find(x=>x.id==="1-"+(i+1)).learn=rows.map(row=>{const [title,copy,example]=row.split("|");return {title,html:"<p>"+copy+"</p><div class='math'>"+example+"</div>"}})});
-
+function courseSet(set,rows){
+ rows.forEach(([title,problem,concept,idea,apply,param,w,alt,other,quiz],j)=>{
+   const id=set+"-"+(j+1),normal=j===4&&set!==3;
+   const label=[set===1?"Divisor":set===3?"Pattern (1–8 symbols)":"Last symbol","Regular expression","Grammar",set===3?"Separator":"Symbol pair",normal?"Grammar":"Tiles"][j];
+   const help=[set===1?"Binary digits only. Choose a divisor from 2 to 9.":"Use lowercase letters or digits.",
+   "Use + for choice, * for repetition and parentheses for grouping. Use ε for empty.",
+   "First rule starts the derivation. Use uppercase variables, lowercase letters or digits as terminals, | for choice and ε for empty.",
+   set===3?"Use one separator and a word of lowercase letters or digits.":"Enter the opening and closing symbols together, in that order.",
+   normal?"Uppercase letters are variables, lowercase letters and digits are terminals. The first variable may produce ε only if it never appears on the right. This checks rule shapes.":"Enter one top/bottom pair per line. Number tiles from 1. Test a sequence, not the existence of a solution."][j];
+   const trace=courseTrace(id,param,w),last=trace.at(-1);
+   const basics={
+    "1-1":["Bit~Read one binary digit.","Remainder~Keep only what is left after division."],
+    "1-2":["+~Choose either expression.","Match~One choice must cover the entire input."],
+    "1-3":["Variable~A placeholder can be expanded.","Terminal~A letter in the finished word."],
+    "1-4":["Push~Store one item for each symbol in the first block.","Pop~Remove one item for each symbol in the second block."],
+    "1-5":["Terminal~Start with a lowercase letter or digit.","Variables~Only variables may follow it."],
+    "3-1":["Prefix~The beginning of the pattern.","Suffix~The end of the input read so far.","Match~Keep the longest overlap."],
+    "3-2":["First~Consume the required prefix.","Repeat~A starred part may repeat or disappear.","Last~Finish with the required suffix."],
+    "3-3":["Root~Start with the first variable.","Children~Expand using a production.","Leaves~Read the completed word from left to right."],
+    "3-4":["Push~Store the first half.","Switch~A separator marks the middle.","Pop~Compare in reverse order."],
+    "3-5":["Top~Append the upper string.","Bottom~Append the lower string.","Compare~Both finished rows must agree."],
+    "4-1":["State~Remember one fact about the input.","Arrow~Read a symbol to change state.","Double circle~Finish here to accept."],
+    "4-2":["ε~Zero copies give the empty word.","a~One copy is allowed.","aa~We can repeat again."],
+    "4-3":["S~A variable to replace.","→~Read this as becomes.","a~A terminal is a finished letter."],
+    "4-4":["Push~Put an item on top.","Pop~Remove the top item."],
+    "4-5":["A → a~One terminal is allowed.","A → BC~Two variables are allowed."]
+   }[id];
+   const steps=[
+    [concept,idea,basics.map(x=>x.split("~")[0]).join("  ·  ")],
+    ["Apply it to this problem",problem+" "+apply,param+(normal?"":"   ·   "+w)],
+    ["Follow the steps","Select any frame to pause and inspect the operation.",trace.map(f=>f.label).join(" → ")],
+    ["Explain the result",last.note+" In Simulation, change the "+label.toLowerCase()+(normal?"":" or the input")+" and predict the outcome before pressing Run.",last.label]
+   ];
+   const frames=trace.map(f=>f.label+"~"+f.note);
+   defSim({id,set,q:["I","II","III","IV","V"][j],unit:"Unit "+(j+1),co:"CO"+(j+1),tool:"Interactive",title,short:title,question:problem,
+     guideFrames:[basics,[param+"~"+apply,(normal?"Check each rule":w)+"~"+problem],frames.slice(0,-1),frames.slice(-2)],quiz,
+     learn:steps.map(([heading,body,example])=>({title:heading,html:"<p>"+esc(body)+"</p><div class='math'>"+esc(example)+"</div>"})),
+     build(el){
+       const multi=j===2||j===4;
+       el.innerHTML=layout({toolbar:`<label class="l" for="ruleInput">${label}</label>${multi?'<textarea id="ruleInput" rows="3"></textarea>':'<input type="text" id="ruleInput" size="12">'}${normal?'':'<label for="wordInput">'+(j===4?'Sequence':'Input')+'</label><input type="text" id="wordInput" size="15" placeholder="Blank = ε">'}<button class="pri" id="runInput">Run</button><button class="chipbtn" id="sampleA">Worked example</button><button class="chipbtn" id="sampleB">Another example</button><span class="small muted">${esc(help)}</span><span role="alert" style="color:var(--bad)"></span>`,
+       views:[{id:"v",html:'<div id="wordTape"></div><div class="vp mid" id="demoBoard"></div>'+narr("explainFrame")+'<div id="coursePlayer"></div>'}],
+       tabs:[{id:"t",label:"Trace",html:'<div id="courseTrace" class="trace"></div>'},{id:"h",label:"Concept",html:'<p>'+esc(idea)+'</p><p>'+esc(apply)+'</p>'}]});
+       wire(el);const get=q=>$(q,el),p=get("#ruleInput"),input=get("#wordInput"),board=get("#demoBoard");let player;
+       function run(){
+         player?.destroy();get("[role=alert]").textContent="";board.innerHTML=get("#wordTape").innerHTML=get("#courseTrace").innerHTML=get("#explainFrame").innerHTML=get("#coursePlayer").innerHTML="";
+         try{
+           const data=courseTrace(id,p.value.trim(),input?.value.trim()||"");
+           const graph=data[0].graph?gv(board):null;
+           const log=get("#courseTrace");log.innerHTML=data.map((f,k)=>'<div>'+ (k+1)+' · '+esc(f.label)+'</div>').join("");
+           player=new Player(get("#coursePlayer"),{frames:data.length,speed:1250,render:k=>{
+             const f=data[k],end=k===data.length-1;
+             Array.from(log.children).forEach((node,i)=>node.classList.toggle("cur",i===k));
+             log.scrollTop=Math.max(0,log.children[k].offsetTop-log.children[0].offsetTop-90);
+             get("#wordTape").innerHTML=f.cells.length?tapeHTML(f.cells,{cls:i=>i===f.active?"cur head":i<f.active?"done":""}):"";
+             get("#explainFrame").innerHTML=(end?'<b>'+esc(f.label)+' · </b>':'')+esc(f.note);
+             if(graph)graph.show(f.graph,{nodes:{[f.state]:end?(f.label==="Accepted"?"ok":"bad"):"act"},edges:f.prev?{[f.prev+"→"+f.state]:"act"}:{}});
+             else if(f.tree)board.innerHTML='<div class="tree">'+renderTree(f.tree)+'</div>';
+             else if(f.stack)board.innerHTML=stackHTML(f.stack);
+             else board.innerHTML='<div class="math" style="font-size:clamp(20px,3vw,38px);max-width:100%;overflow-wrap:anywhere;text-align:center;animation:fadeUp .32s ease">'+esc(f.label)+'</div>';
+           }});
+         }catch(e){get("[role=alert]").textContent=e.message}
+       }
+       function load(a,b){p.value=a;if(input)input.value=b;run()}
+       get("#runInput").onclick=run;get("#sampleA").onclick=()=>load(param,w);get("#sampleB").onclick=()=>load(alt,other);
+       if(input)input.onkeydown=e=>{if(e.key==="Enter")run()};load(param,w)
+     }
+   });
+ })
+}
+courseSet(1,[
+["Binary divisibility","Is binary 110 divisible by 3?","Remainders","A DFA remembers one remainder per state.","Double the old remainder, add the next bit and take the remainder modulo 3.","3","110","2","101","Which remainder means divisible?|0|1|0|A multiple leaves no remainder."],
+["Choose between two words","Does dog match cat+dog?","Union","A plus sign offers a choice between two languages.","Match the complete word against either alternative.","cat+dog","dog","red+blue","redx","Does cat match cat+dog?|No|Yes|1|Either complete word works."],
+["Build a word by substitution","Can S generate aab?","Derivation","A grammar replaces variables using production rules until only terminals remain.","Use S → aS to add one a at a time, then S → b to finish.","S -> aS | b","aab","S -> bS | a","bba","Which rule stops the recursion?|S → b|S → aS|0|No variable remains after replacing S by b."],
+["Match equal blocks","Does aabb have the form aⁿbⁿ for n ≥ 0?","Stack memory","A PDA can remember a count by storing one symbol per item.","Push for each a. Once b begins, only pop.","ab","aabb","01","001","Does abab pass?|Yes|No|1|An a cannot follow the first b."],
+["Recognize Greibach normal form","Do S → aA and A → b satisfy GNF?","Greibach normal form","Each nonempty right side starts with one terminal followed only by variables.","Check the first symbol and then inspect the remaining symbols.","S -> aA\nA -> b","","S -> Ab\nA -> a","","Which is in GNF?|S → Aa|S → aA|1|A terminal must come first."]
+]);
 
 defSim({ id:"2-1", set:2, q:"I", unit:"Unit 1", co:"CO1", tool:"JFLAP",
   short:"NFA → DFA (3rd from end = a)",
@@ -2137,653 +1933,23 @@ B -> b</textarea><button class="pri" id="gn-apply" style="margin-top:8px">Apply<
 ].forEach((steps,i)=>SIMS.find(s=>s.id==="2-"+(i+1)).learn=steps.map(([title,body,example])=>({title,html:"<p>"+body+"</p>",demo(host){host.innerHTML='<div class="callout math">'+example+'</div>';}})));
 
 
-function s3_guide(rows){
-  return rows.map(([title,body,example])=>({title,html:`<p>${body}</p>`,demo(host){host.innerHTML=`<div class="math" style="font-size:clamp(16px,2vw,24px);white-space:pre-wrap">${example}</div>`}}))
-}
-const s3_lessons=[
-[
-["Read without consuming","An ε-edge lets the machine change state while the input stays still. Here it can skip the entire a block.","q₀  ── ε ──▶  q₁  ── ε ──▶  q₂"],
-["Collect every starting option","Include q₀ itself and follow all ε-edges. This set is the first DFA state and already contains the final state.","A = closure(q₀)\n   = {q₀, q₁, q₂}   ✓"],
-["Read one symbol","Only q₁ can read b. Follow ε again after the move to find every possible destination.","A  ── b ──▶  {q₁}\nB = closure(q₁) = {q₁, q₂}"],
-["Finish the table","Repeat for every reachable set and symbol. Once b has been read, no remaining state can read a, so the empty set traps the machine.","B  ── a ──▶  ∅\n∅  ── a, b, c ──▶  ∅"]
-],[
-["Assume a finite machine exists","The regular pumping lemma promises a length n. Every sufficiently long word must have a repeatable nonempty part near its start.","n = 4     |xy| ≤ 4     |y| ≥ 1"],
-["Choose equal blocks","Take n zeros followed by n ones. Even the latest legal end of y is inside the zeros.","0000 │ 1111"],
-["Let the opponent split","The opponent controls the split. In this example y contains two zeros.","x = 0     y = 00     z = 01111"],
-["Remove the loop","Zero copies of y leave fewer zeros than ones. Every legal split removes at least one zero, for any n, contradicting the lemma.","xy⁰z = 001111\n2 zeros ≠ 4 ones"]
-],[
-["Predict the next rule","An LL(1) parser scans left to right and chooses a production using one lookahead token. Start with this tiny grammar.","S → a S b | ε\nInput   aabb $"],
-["Compute FIRST","FIRST lists possible beginnings. The empty rule also allows S to vanish.","FIRST(S) = {a, ε}"],
-["Compute FOLLOW","S starts the grammar, so the end marker can follow it. Inside the recursive rule, b follows S.","FOLLOW(S) = {b, $}"],
-["Fill the table","Place the recursive rule under a and the empty rule under FOLLOW. Two distinct options in one cell would prevent a unique prediction.","a     S → a S b\nb     S → ε\n$     S → ε"],
-["Match the stack","Expand twice on a. On seeing b choose ε, then match the two remaining b tokens.","S ⇒ a S b ⇒ aa S bb ⇒ aabb   ✓"]
-],[
-["Divide the word","The second half must reverse the first. There is no separator to mark the middle.","1001 = 10 · 01"],
-["Push the prefix","Each read places a symbol above the previous one. The top is shown on the left.","Z → 1Z → 01Z"],
-["Guess the middle","An ε-transition changes to matching mode. Each possible guess creates a different branch.","q₀   01   01Z\n ↓ ε\nq₁   01   01Z"],
-["Pop matching symbols","Read 0 then 1. One branch reaches the final state with no input left, which suffices for acceptance.","01Z → 1Z → Z\nq₂   ε   Z    ✓"]
-],[
-["Compare the first two blocks","One stack can count a symbols and cancel them against b symbols. Any trailing c symbols are allowed.","L₁ = {aⁿbⁿcᵐ}\naabbc   ✓"],
-["Compare the last two blocks","The second machine skips a symbols and balances b against c. The same word now fails.","L₂ = {aᵐbⁿcⁿ}\naabbc   ✗"],
-["Require both tests","Both machines accept exactly when all three counts match and the blocks are in order.","L₁ ∩ L₂ = {aⁿbⁿcⁿ}\naabbcc   ✓"],
-["Pump a short window","In aⁿbⁿcⁿ the pumping window has length at most n. It touches at most two blocks, so deleting nonempty pumped material leaves one count unchanged and another smaller.","aaa │ bbb │ ccc\nDelete ab → aabbccc   ✗"],
-["Apply De Morgan’s law","This intersection is therefore not context-free. Since context-free languages are closed under union, closure under complement would also imply closure under intersection, a contradiction.","A ∩ B = (Aᶜ ∪ Bᶜ)ᶜ"]
-]];
-defSim({ id:"3-1", learn:s3_guide(s3_lessons[0]), set:3, q:"I", unit:"Unit 1", co:"CO1", tool:"JFLAP",
-  short:"ε-NFA → DFA (a*b*c*)",
-  title:"ε-NFA → DFA using ε-closure",
-  question:"ε-NFA→DFA using ε-closure for L = a*b*c*.",
-  jflap:["Draw q₀ (loop a) –λ→ q₁ (loop b) –λ→ q₂ (loop c); q₂ final. JFLAP writes ε as λ.","<b>Convert → Convert to DFA</b>. JFLAP applies the λ-closure automatically when it expands each group.","Compare: JFLAP's DFA has the same subsets as the table here (it leaves out the trap state ∅)."],
-  build(el){
-    el.innerHTML=`<div class="card"><div class="toolbar">
-    <label>Start <input id="sn-start" value="q0" size="6"></label>
-    <label>Final states <input id="sn-final" value="q2" size="12"></label>
-    <label>Test word <input id="sn-word" value="aabcc" size="12"></label>
-    <button class="pri" id="sn-run">Build DFA</button><button class="chipbtn" id="sn-alt">Ends in 1</button></div>
-    <label>Transitions · from, symbol, to (space separated, ε or eps for empty)
-    <textarea rows="5" style="width:100%" id="sn-trans">q0 a q0
-q0 eps q1
-q1 b q1
-q1 eps q2
-q2 c q2</textarea></label><div role="alert" id="sn-msg"></div></div><div id="sn-out"></div>`;
-    const field=k=>$("#sn-"+k,el);
-    function run(){
-      const start=field("start").value.trim(), finals=field("final").value.split(/[ ,]+/).filter(Boolean), word=field("word").value.trim();
-      const trans=field("trans").value.trim().split(/\r?\n/).filter(x=>x.trim()).map(x=>x.trim().split(/\s+/));
-      const fail=m=>field("msg").textContent=m;
-      if(trans.length>45||trans.some(r=>r.length!==3||!/^([a-zA-Z0-9]|eps|ε|λ)$/.test(r[1])))return fail("Use up to 45 rows like q0 a q1. Symbols can be letters, digits or ε.");
-      for(const t of trans)if(["eps","λ"].includes(t[1]))t[1]=EPS;
-      const states=[...new Set([start,...finals,...trans.flatMap(([p,a,q])=>[p,q])])];
-      if(states.length>8||states.some(s=>!/^[A-Za-z0-9_]{1,8}$/.test(s)||s in Object.prototype))return fail("Use up to 8 states with short names like q0.");
-      const alpha=[...new Set(trans.map(t=>t[1]).filter(a=>a!==EPS))];
-      if(!alpha.length||alpha.length>6||word.length>40||[...word].some(a=>!alpha.includes(a)))return fail("Use 1–6 input symbols. Enter up to 40 symbols from the alphabet or clear the test word.");
-      const nfa={states,start,finals,trans};
-      if(subsetConstruct(nfa,alpha,true,states).dstates.length>26)return fail("More than 26 DFA states. Simplify the machine for this diagram.");
-      fail("");
-      const pos=Object.fromEntries(states.map((s,i)=>[s,[200*(i%4),180*Math.floor(i/4)]]));
-      subsetPage(field("out"),{nfa,alpha,pos,useEps:true,word,dx:220,dy:120,nfaTitle:"Your ε-NFA",doneNote:" A subset accepts if it contains any final state."},this.jflap);
-    }
-    field("run").onclick=run.bind(this);
-    field("alt").onclick=()=>{field("start").value="q0";field("final").value="q1";field("word").value="101";field("trans").value="q0 0 q0\nq0 1 q0\nq0 1 q1";run.call(this)};
-    run.call(this);
-  }});
-/* ---------- 3.II Pumping lemma game ---------- */
-defSim({ id:"3-2", learn:s3_guide(s3_lessons[1]), set:3, q:"II", unit:"Unit 2", co:"CO2", tool:"JFLAP",
-  short:"Pumping lemma game: 0ⁿ1ⁿ",
-  title:"Pumping lemma game: {0ⁿ1ⁿ} is not regular",
-  question:"Play the pumping lemma game to prove L = {0ⁿ1ⁿ | n ≥ 0} is not regular (JFLAP: Regular Pumping Lemma).",
-  jflap:["Start JFLAP → <b>Regular Pumping Lemma</b> → choose the language aⁿbⁿ (JFLAP uses a and b).","Choose <b>You go first</b> and let the computer pick m (the pumping length).","Enter w = aᵐbᵐ. The computer splits w = xyz. Choose i = 0 (or 2): JFLAP shows that xyⁱz ∉ L and you win.","<b>Animate</b> shows the pumped string, matching the bars here."],
-  build(el){
-    el.innerHTML=layout({
-      views:[{id:"g",label:"Play the game",html:`<div class="toolbar" style="flex-direction:column;align-items:stretch;gap:2px">
-            <div class="slider-row"><span class="k"><b>1 · Adversary</b> picks pumping length n</span><input type="range" id="pl-n" min="1" max="9" value="4"><span class="v" id="pl-nv"></span><button id="pl-rn">🎲 random</button></div>
-            <div class="slider-row"><span class="k"><b>2 · You</b> pick w ∈ L, |w| ≥ n</span><input id="pl-custom" aria-label="Custom witness" placeholder="Auto or 00001111" maxlength="40"><button class="pri" id="pl-use">Run</button><span class="mono grow" id="pl-w"></span></div>
-            <div class="slider-row"><span class="k"><b>3 · Adversary</b> splits: |x| =</span><input type="range" id="pl-x" min="0" max="3" value="1"><span class="v" id="pl-xv"></span></div>
-            <div class="slider-row"><span class="k">&nbsp;&nbsp;&nbsp;&nbsp;(|xy| ≤ n, y ≠ ε) &nbsp;|y| =</span><input type="range" id="pl-y" min="1" max="4" value="2"><span class="v" id="pl-yv"></span><button id="pl-rs">🎲 random split</button></div>
-            <div class="slider-row"><span class="k"><b>4 · You</b> pump: xyᵏz with k =</span><div class="seg" id="pl-k"></div></div></div>
-          <div class="vp" style="flex-direction:column;align-items:stretch;min-height:0"><h4>w = x · y · z</h4><div id="pl-split"></div><h4>pumped: x yᵏ z</h4><div id="pl-pump"></div></div>${narr("pl-cap")}`},
-        {id:"a",label:"Every split loses",html:`<div class="row"><span class="small muted">For the chosen n, the player steps through <b>every</b> legal split and pumps with k = 0.</span><span class="grow"></span><span id="pl-av"></span></div>
-          <div class="vp" style="flex-direction:column;align-items:stretch;min-height:0"><h4>split</h4><div id="pl-as"></div><h4>x y⁰ z</h4><div id="pl-ap"></div></div>${narr("pl-acap")}<div id="pl-astep"></div>`}],
-      tabs:[{id:"t",label:"All splits",html:`<div id="pl-tab" class="tscroll"></div>`},
-        {id:"l",label:"Lemma",html:`<p class="small">If L is regular, there is a constant n such that every w ∈ L with |w| ≥ n can be written w = xyz where</p><div class="math">1.  y ≠ ε
-2.  |xy| ≤ n
-3.  for all k ≥ 0,  xyᵏz ∈ L</div><p class="small">To prove L is <b>not</b> regular: for every n find a w where <b>every</b> legal split fails condition 3 (HMU Theorem 4.1).</p>`},
-        {id:"w",label:"Why we win",html:`<p class="small">Choose w = 0ⁿ1ⁿ. Since |xy| ≤ n, x and y lie inside the first n symbols, all 0's: y = 0ʲ with j ≥ 1. Then xy⁰z = 0ⁿ⁻ʲ1ⁿ has fewer 0's than 1's, so it is not in L. Contradiction, so L is not regular.</p><div class="callout act small">DFA view: a DFA with n states reading 0ⁿ must repeat a state (pigeonhole). The loop between the repeats is y, and the DFA cannot tell 0ⁿ⁻ʲ from 0ⁿ.</div>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el);
-    let custom=""; $("#pl-use",el).onclick=()=>{const t=$("#pl-custom",el).value.trim();if(t&&(!inL(t)||t.length<2*Number($("#pl-n",el).value)))return toast("Use equal blocks with at least n zeros, then as many ones.");custom=t;draw();all()}; let k=0; $("#pl-k",el).innerHTML=[0,1,2,3].map(v=>`<button data-k="${v}">${v}</button>`).join("");
-    const inL=s=>{ const m=s.match(/^(0*)(1*)$/); return !!m && m[1].length===m[2].length; };
-    const cls3=(X,Y,Z,kk)=>{ const c=[]; for(let i=0;i<X.length;i++) c.push("x"); for(let j=0;j<kk;j++) for(let i=0;i<Y.length;i++) c.push("y"); for(let i=0;i<Z.length;i++) c.push("z"); return c; };
-    const lg=(X,Y,Z)=>`<div class="legend" style="justify-content:center"><span><i style="background:var(--set)"></i>x = ${X||EPS}</span><span><i style="background:var(--act)"></i>y = ${Y}</span><span><i style="background:var(--ok)"></i>z = ${Z}</span></div>`;
-    function draw(){ const n=+$("#pl-n",el).value; if(custom&&custom.length<2*n){custom="";$("#pl-custom",el).value=""} $("#pl-nv",el).textContent=n;
-      const xs=$("#pl-x",el); xs.max=n-1; if(+xs.value>n-1) xs.value=n-1; const x=+xs.value;
-      const ys=$("#pl-y",el); ys.max=n-x; if(+ys.value>n-x) ys.value=n-x; if(+ys.value<1) ys.value=1; const y=+ys.value;
-      $("#pl-xv",el).textContent=x; $("#pl-yv",el).textContent=y;
-      const w=custom||"0".repeat(n)+"1".repeat(n); $("#pl-w",el).innerHTML=`w = <b>${w}</b> (|w| = ${w.length} ≥ n)`;
-      const X=w.slice(0,x), Y=w.slice(x,x+y), Z=w.slice(x+y);
-      $("#pl-split",el).innerHTML=tapeHTML([...w],{big:true,cls:i=>i<x?"x":i<x+y?"y":"z"})+lg(X,Y,Z);
-      const P=X+Y.repeat(k)+Z; const c=cls3(X,Y,Z,k);
-      $("#pl-pump",el).innerHTML=P.length? tapeHTML([...P],{big:true,cls:i=>c[i]}) : `<div style="text-align:center"><span class="idbox">ε</span></div>`;
-      const z0=(P.match(/0/g)||[]).length, o1=(P.match(/1/g)||[]).length; const ok=inL(P);
-      $("#pl-cap",el).innerHTML=`xy${sup(k)}z = ${P||EPS} has <b>${z0}</b> zeros and <b>${o1}</b> ones → `+(ok? `<span class="verdict mid">still in L: pick another k</span>` : `<span class="verdict ok">∉ L: you win this split</span>`);
-      $$("[data-k]",el).forEach(b=>b.classList.toggle("on",+b.dataset.k===k)); }
-    let ap;
-    function all(){ const n=+$("#pl-n",el).value; const w=custom||"0".repeat(n)+"1".repeat(n); const rows=[], splits=[];
-      for(let x=0;x<n;x++) for(let y=1;x+y<=n;y++){ const X=w.slice(0,x),Y=w.slice(x,x+y),Z=w.slice(x+y); const r=[0,2].map(kk=>inL(X+Y.repeat(kk)+Z)); rows.push([X||EPS,Y,Z,r[0]?"∈ L":"∉ L",r[1]?"∈ L":"∉ L"]); splits.push([X,Y,Z]); }
-      $("#pl-tab",el).innerHTML=`<p class="small">n = ${n}: <b>${rows.length}</b> legal splits, and every one fails for k = 0 and k = 2.</p>`+table(["x","y","z","xy⁰z","xy²z"],rows,{cellCls:(r,c)=>c>=3?(rows[r][c]==="∉ L"?"ok":"bad"):""});
-      $("#pl-av",el).innerHTML=`<span class="verdict ok">${rows.length}/${rows.length} splits lose</span>`;
-      if(ap) ap.destroy();
-      ap=new Player($("#pl-astep",el),{frames:splits.length,speed:900,render:i=>{ const [X,Y,Z]=splits[i]; const P=X+Z; const c=cls3(X,Y,Z,0);
-        $("#pl-as",el).innerHTML=tapeHTML([...w],{cls:j=>j<X.length?"x":j<X.length+Y.length?"y":"z"})+lg(X,Y,Z);
-        $("#pl-ap",el).innerHTML=tapeHTML([...P],{cls:j=>c[j]});
-        $("#pl-acap",el).innerHTML=`Split ${i+1} of ${splits.length}: y = ${Y} (only 0's). Removing it leaves ${(P.match(/0/g)||[]).length} zeros and ${w.length/2} ones → <span class="verdict ok">∉ L</span>`; }}); }
-    ["#pl-n","#pl-x","#pl-y"].forEach(s=>$(s,el).oninput=()=>{ draw(); if(s==="#pl-n") all(); });
-    $$("[data-k]",el).forEach(b=>b.onclick=()=>{ k=+b.dataset.k; draw(); });
-    $("#pl-rn",el).onclick=()=>{ $("#pl-n",el).value=2+Math.floor(Math.random()*7); draw(); all(); };
-    $("#pl-rs",el).onclick=()=>{ const n=+$("#pl-n",el).value; const x=Math.floor(Math.random()*n); $("#pl-x",el).value=x; $("#pl-y",el).max=n-x; $("#pl-y",el).value=1+Math.floor(Math.random()*(n-x)); draw(); };
-    draw(); all();
-  }});
+courseSet(3,[
+["Find a pattern","Does 1101 contain 101?","Pattern matching","A DFA can remember how much of a pattern it has matched.","Keep the longest suffix that starts the target. Once 101 appears, keep the match.","101","1101","ab","aaba","Does 1010 contain 101?|Yes|No|0|The first three symbols match."],
+["Match a repeated middle","Does abbc match ab*c?","Concatenation","Adjacent parts of a regular expression must match in order.","Read a, allow zero or more b symbols, then require c.","ab*c","abbc","xy*z","xzy","Does ac match ab*c?|No|Yes|1|The middle block may be empty."],
+["Read a parse tree","How does the grammar generate ab?","Parse trees","A parse tree shows which production created each group of children.","Expand S into A and B, then read their terminal leaves from left to right.","S -> AB\nA -> a\nB -> b","ab","S -> XY\nX -> x\nY -> y","xy","What is the root?|S|a|0|The first variable starts the tree."],
+["Check a mirror word","Is 01c10 a word followed by c and its reverse?","Stack reversal","The last symbol pushed is the first one removed.","Push until c, then pop a matching symbol for each remaining digit.","c","01c10","x","abxab","What follows 01c to make a mirror?|01|10|1|The last digit pushed was 1."],
+["Match two rows of tiles","Do tiles 1 then 2 produce the same string on both rows?","Post correspondence","A tile appends a top and bottom string together. A solution uses a nonempty sequence with equal rows.","Append tile 1 (a / ab), then tile 2 (ba / a). Compare the joined strings.","a/ab\nba/a","1,2","a/ab\nba/a","2,1","What is the matched word?|aba|baa|0|a followed by ba equals ab followed by a."]
+]);
 
-/* ---------- 3.III LL(1) predictive parser ---------- */
-defSim({ id:"3-3", learn:s3_guide(s3_lessons[2]), set:3, q:"III", unit:"Unit 3", co:"CO3", tag:"SL", tool:"JFLAP",
-  short:"LL(1) predictive parser",
-  title:"LL(1) predictive parser",
-  question:"Compute FIRST and FOLLOW, build the parse table, then parse input strings (JFLAP: Build LL(1) Parse Table).",
-  jflap:["Enter the grammar (JFLAP uses λ for ε).","<b>Input → Build LL(1) Parse Table</b>. Fill in FIRST, then FOLLOW, then the table (or press <b>Complete Selected</b>).","<b>Parse</b>, enter id+id*id (JFLAP: a+a*a) and step: JFLAP shows the stack, the input and the growing parse tree."],
-  build(el){
-    el.innerHTML=layout({
-      toolbar:`<label class="l">Input</label><input type="text" id="ll-w" class="grow" value="id + id * id"><button class="pri" id="ll-go">Build &amp; parse</button><button class="chipbtn" data-x="( id + id ) * id">(id+id)*id</button><button class="chipbtn" data-x="id + * id">id+*id (error)</button><span id="ll-err" class="err"></span>`,
-      views:[{id:"v",html:`<div class="row"><h4 style="margin:0">Remaining input</h4><span class="grow"></span><span id="ll-v"></span></div><div id="ll-in"></div>
-        <div class="row nw" style="align-items:stretch;gap:12px"><div id="ll-stk" style="padding-top:6px"></div><div class="vp tall grow"><div class="tree" id="ll-tree"></div></div></div>
-        ${narr("ll-cap")}<div id="ll-step"></div>`}],
-      tabs:[{id:"g",label:"Grammar",html:`<p class="small muted">Symbols separated by spaces, ε for empty.</p><textarea id="ll-g" rows="5">E -> T E'
-E' -> + T E' | ε
-T -> F T'
-T' -> * F T' | ε
-F -> ( E ) | id</textarea><button class="pri" id="ll-apply" style="margin-top:8px">Apply</button>`},
-        {id:"m",label:"Parse table",html:`<div class="row"><span id="ll-cf"></span></div><div id="ll-tab" style="overflow-x:auto;margin-top:8px"></div>`},
-        {id:"f",label:"FIRST / FOLLOW",html:`<div id="ll-ff"></div><div class="math" style="margin-top:12px">FIRST(α): terminals that begin strings derived from α (ε if α ⇒* ε)
-FOLLOW(A): terminals that can appear right after A; $ ∈ FOLLOW(S)
-For A → α:
-  M[A, a] ∋ A → α  for each a ∈ FIRST(α)
-  if ε ∈ FIRST(α): M[A, b] ∋ A → α  for b ∈ FOLLOW(A)
-LL(1) ⇔ no cell holds two rules</div>`},
-        {id:"t",label:"Trace",html:`<div id="ll-trace" class="tscroll" style="max-height:none"></div>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el); let player;
-    function go(){ let G; try{ const raw=$("#ll-g",el).value, word=$("#ll-w",el).value;if(raw.length>600||word.length>100||/[$<]|__proto__|constructor|toString/.test(raw+word))throw Error("Limit grammar to 600 characters and word to 100. Avoid reserved symbols $ and < and object property names."); G=parseCFG($("#ll-g",el).value,{spaced:true}); $("#ll-err",el).textContent=""; }catch(e){ $("#ll-err",el).textContent=e.message; return; }
-      const NT=G.order, terms=uniq(NT.flatMap(A=>G.P[A].flat()).filter(s=>!G.isNT(s)));
-      const FIRST={}; NT.forEach(A=>FIRST[A]=new Set()); const fx=X=>G.isNT(X)?FIRST[X]:new Set([X]);
-      const fseq=seq=>{ const out=new Set(); for(const X of seq){ const f=fx(X); f.forEach(a=>{ if(a!==EPS) out.add(a); }); if(!f.has(EPS)) return out; } out.add(EPS); return out; };
-      let ch=true; while(ch){ ch=false; for(const A of NT) for(const r of G.P[A]){ for(const a of fseq(r)) if(!FIRST[A].has(a)){ FIRST[A].add(a); ch=true; } } }
-      const FOLLOW={}; NT.forEach(A=>FOLLOW[A]=new Set()); FOLLOW[G.start].add("$");
-      ch=true; while(ch){ ch=false; for(const A of NT) for(const r of G.P[A]) r.forEach((B,i)=>{ if(!G.isNT(B)) return; const f=fseq(r.slice(i+1));
-        for(const a of f) if(a!==EPS && !FOLLOW[B].has(a)){ FOLLOW[B].add(a); ch=true; }
-        if(f.has(EPS)) for(const a of FOLLOW[A]) if(!FOLLOW[B].has(a)){ FOLLOW[B].add(a); ch=true; } }); }
-      const cols=[...terms,"$"]; const M={}; let conflicts=0;
-      NT.forEach(A=>{ M[A]=Object.create(null); G.P[A].forEach(r=>{ const f=fseq(r); const add=a=>{ if((M[A][a]??=[]).some(x=>JSON.stringify(x)===JSON.stringify(r)))return; M[A][a].push(r); if(M[A][a].length===2) conflicts++; }; f.forEach(a=>{ if(a!==EPS) add(a); }); if(f.has(EPS)) FOLLOW[A].forEach(add); }); });
-      const S=s=>"{ "+[...s].join(", ")+" }";
-      $("#ll-ff",el).innerHTML=table(["A","FIRST(A)","FOLLOW(A)"],NT.map(A=>[A,S(FIRST[A]),S(FOLLOW[A])]));
-      $("#ll-cf",el).innerHTML= conflicts? `<span class="verdict bad">${conflicts} conflict(s): not LL(1)</span>` : `<span class="verdict ok">no conflicts: grammar is LL(1)</span>`;
-      const rs=(A,r)=>`${A} → ${r.length?r.join(" "):EPS}`;
-      const drawTab=(hA,ha)=>{ $("#ll-tab",el).innerHTML=table(["",...cols],NT.map(A=>[A,...cols.map(a=>(M[A][a]||[]).map(r=>esc(rs(A,r))).join("<br>"))]),{cellCls:(ri,ci)=>NT[ri]===hA&&cols[ci-1]===ha?"hl":(M[NT[ri]][cols[ci-1]]||[]).length>1?"bad":""}); };
-      const tl=[...terms].sort((a,b)=>b.length-a.length); const src=$("#ll-w",el).value; const toks=[]; let i=0;
-      while(i<src.length){ if(/\s/.test(src[i])){ i++; continue; } const t=tl.find(t=>src.startsWith(t,i)); if(t){ toks.push(t); i+=t.length; } else toks.push(src[i++]); }
-      toks.push("$");
-      const root={label:G.start,children:[],born:0}; const stack=[{s:"$"},{s:G.start,node:root}]; let ip=0; const fr=[]; const matched=[]; let step=0, acc=false, err=null;
-      const stkS=()=>stack.slice().reverse().map(x=>x.s);
-      fr.push({stack:stkS(),ip,matched:[],action:"initial",step});
-      while(step<400 && stack.length<200){ step++; const top=stack[stack.length-1], a=toks[ip];
-        if(top.s==="$" && a==="$"){ acc=true; fr.push({stack:stkS(),ip,matched:[...matched],action:"accept",step,acc:true}); break; }
-        if(!G.isNT(top.s)){ if(top.s===a){ stack.pop(); matched.push(a); ip++; fr.push({stack:stkS(),ip,matched:[...matched],action:`match ${a}`,step,match:a}); continue; }
-          err=`expected '${top.s}' but found '${a}'`; fr.push({stack:stkS(),ip,matched:[...matched],action:"error",step,err:true}); break; }
-        const cell=M[top.s][a]; if(!cell||!cell.length){ err=`M[${top.s}, ${a}] is empty: syntax error`; fr.push({stack:stkS(),ip,matched:[...matched],action:"error",step,err:true,cell:[top.s,a]}); break; }
-        if(cell.length>1){err="Conflicting productions"; fr.push({stack:stkS(),ip,matched:[...matched],action:err,step,err:true,cell:[top.s,a]});break;} const r=cell[0]; stack.pop(); const kids=(r.length?r:[EPS]).map(s=>({label:s,term:!G.isNT(s),children:G.isNT(s)?[]:undefined,born:step}));
-        top.node.children=kids; for(let k=r.length-1;k>=0;k--) stack.push({s:r[k],node:kids[k]});
-        fr.push({stack:stkS(),ip,matched:[...matched],action:`output ${rs(top.s,r)}`,step,cell:[top.s,a],rule:rs(top.s,r)}); }
-      $("#ll-v",el).innerHTML= !acc&&!err?"Limit reached (400 steps or 200 stack entries)":err==="Conflicting productions"?err:acc? `<span class="verdict ok">accepted</span>` : `<span class="verdict bad">syntax error</span>`;
-      function prune(n,s){ const c={label:n.label,term:n.term,cls:n.born===s&&s>0?"hl":""}; if(n.children&&n.children.length&&n.children[0].born<=s) c.children=n.children.map(k=>prune(k,s)); return c; }
-      $("#ll-trace",el).innerHTML=table(["matched","stack","input","action"],fr.map(x=>[x.matched.join(" ")||"",x.stack.join(" "),toks.slice(x.ip).join(" "),esc(x.action)]),{cellCls:(r,c)=>c===3&&fr[r].err?"bad":c===3&&fr[r].acc?"ok":""});
-      if(player) player.destroy();
-      player=new Player($("#ll-step",el),{frames:fr.length,speed:750,render:k=>{ const f=fr[k];
-        $$("#ll-trace tr[data-r]",el).forEach(tr=>tr.className=+tr.dataset.r===k?"hl":"");
-        $("#ll-stk",el).innerHTML=`<div class="stackviz"><div class="lab">stack · top ↑</div>${f.stack.map((s,i)=>`<div class="s ${i===0?'top':''}">${esc(s)}</div>`).join("")}</div>`;
-        $("#ll-in",el).innerHTML=tapeHTML(toks,{cls:j=>j<f.ip?"done":j===f.ip?"cur head":""});
-        drawTab(f.cell?f.cell[0]:null,f.cell?f.cell[1]:null);
-        $("#ll-tree",el).innerHTML=renderTree(prune(root,f.step),{gx:46,gy:50});
-        $("#ll-cap",el).innerHTML= f.acc? `Stack and input both reached $ → <span class="verdict ok">accept</span>` : f.err? `<span class="verdict bad">error</span> ${esc(err)}` : f.match? `Top of stack <b>${esc(f.match)}</b> matches the lookahead: pop it and advance.` : f.cell? `Top is <b>${esc(f.cell[0])}</b>, lookahead <b>${esc(f.cell[1])}</b> → M[${esc(f.cell[0])}, ${esc(f.cell[1])}] = <b>${esc(f.rule)}</b>. Replace ${esc(f.cell[0])} by its right side (pushed in reverse).` : `Start: stack holds $ and the start symbol ${esc(G.start)}; the input ends with $.`; }}); }
-    $("#ll-go",el).onclick=go; $("#ll-apply",el).onclick=go; $("#ll-w",el).onkeydown=e=>{ if(e.key==="Enter") go(); };
-    $$("[data-x]",el).forEach(b=>b.onclick=()=>{ $("#ll-w",el).value=b.dataset.x; go(); }); go();
-  }});
+courseSet(4,[
+["Does it end in 1?","Does 101 end in 1?","Two-state DFA","A deterministic finite automaton follows exactly one arrow for each input symbol.","Use q₁ if the latest symbol is 1. Otherwise use q₀.","1","101","0","101","Which word ends in 1?|10|01|1|Only the final symbol matters."],
+["Repeat one letter","Does aaa match a*?","Kleene star","A star allows zero or more copies of the symbol before it.","Every a is allowed. A different letter breaks the match.","a*","aaa","b*","ba","Can a* match an empty word?|Yes|No|0|Zero copies are allowed."],
+["Choose a grammar rule","Can S → a or S → b produce b?","Grammar choices","A variable is a placeholder. A production tells us what can replace it.","Start at S. Choose the rule that writes b.","S -> a | b","b","S -> x | y","z","Can S → a or S → b produce ab?|Yes|No|1|Either choice produces just one letter."],
+["Balance brackets","Are the brackets in (()) balanced?","Push and pop","A stack stores items and removes the newest one first.","Push each opening bracket. Pop one for each closing bracket.","()","(())","[]","[[]","Is (() balanced?|No|Yes|0|One opening bracket remains."],
+["Spot a CNF rule","Is S → a a valid CNF rule?","Chomsky normal form","An ordinary CNF rule gives either one terminal or two variables.","Lowercase a is one terminal, so the rule fits.","S -> a","","S -> ab","","Which rule fits CNF?|S → a|S → ab|0|One terminal is allowed. Two terminals together are not."]
+]);
 
-defSim({ id:"3-4", learn:s3_guide(s3_lessons[3]), set:3, q:"IV", unit:"Unit 4", co:"CO4", tool:"JFLAP",
-  short:"NPDA for palindromes wwᴿ",
-  title:"Nondeterministic PDA for even palindromes wwᴿ",
-  question:"Nondeterministic PDA for even-length palindromes wwᴿ, with a trace of its instantaneous descriptions.",
-  jflap:["<b>Pushdown Automaton</b> → draw q₀, q₁, q₂ with the transitions in the δ tab (JFLAP writes 0, Z ; 0Z).","<b>Input → Step by state</b> with 1111. JFLAP keeps one configuration per branch and kills branches that get stuck, like the tree here.","Accept by final state (q₂)."],
-  build(el){
-    const g=pdaGraph(WWR,WWRpos,{loops:{q0:"top",q1:"top"}});
-    el.innerHTML=layout({
-      toolbar:`<label class="l">w</label><input type="text" id="wr-w" value="1001" style="width:130px"><button class="pri" id="wr-go">Run</button><button class="chipbtn" data-x="0110">0110</button><button class="chipbtn" data-x="1111">1111</button><button class="chipbtn" data-x="0101">0101</button><button class="chipbtn" data-x="10">10</button><span class="grow"></span><span id="wr-v"></span>`,
-      views:[{id:"m",label:"Machine",html:`<div id="wr-tape"></div><div class="row nw" style="align-items:stretch;gap:12px"><div class="vp mid grow" id="wr-g"></div><div id="wr-stk" style="padding-top:6px"></div></div>${narr("wr-cap")}<div id="wr-step"></div>`},
-        {id:"t",label:"Branch tree",html:`<div class="row">${legend([["--act","path being followed"],["--ok","accepting ID"],["--faint","dead branch"]])}</div><div class="vp tall"><div class="tree" id="wr-tree"></div></div>${narr("wr-tcap")}<div id="wr-tstep"></div>`}],
-      tabs:[{id:"c",label:"Computation ⊢*",html:`<div class="trace" id="wr-tr" style="max-height:none"></div>`},
-        {id:"d",label:"δ",html:`<div class="dl" id="wr-d"></div>`},
-        {id:"h",label:"How it works",html:`<p class="small">In q₀ the PDA pushes every symbol it reads. At <b>any</b> moment it may guess "this is the middle" with an ε-move to q₁. In q₁ each input symbol must match and pop the top. When only Z₀ is left it moves to q₂ and accepts.</p><div class="callout small">Only the branch that guesses the true middle survives. That is why this language needs nondeterminism (compare 4.IV). P = ({q₀,q₁,q₂}, {0,1}, {0,1,Z₀}, δ, q₀, Z₀, {q₂}), HMU Example 6.2.</div>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el); const G=gv($("#wr-g",el));
-    $("#wr-d",el).innerHTML=WWR.delta.map((t,k)=>`<div data-k="${k}">${deltaStr(t)}</div>`).join("");
-    let p1, p2;
-    function go(){ const w=$("#wr-w",el).value.trim(); if(!/^[01]{0,24}$/.test(w))return $("#wr-v",el).textContent="Use up to 24 binary digits."; const res=runPDA(WWR,w,"F",{maxNodes:400}); const path=bestPath(res); const acc=res.accept>=0;
-      $("#wr-v",el).innerHTML=`<span class="chip">${res.nodes.length} IDs explored</span> ${acc?'<span class="verdict ok">accepted</span>':'<span class="verdict bad">rejected</span>'}`;
-      const why=(nd,i)=> !nd.t? "Start: (q₀, w, Z₀). Each move changes the instantaneous description (state, remaining input, stack)."
-        : nd.t.a===EPS&&nd.t.q==="q0"? `<b>Guess: the middle is here.</b> ε-move to q₁ without reading input.`
-        : nd.t.q==="q0"? `Push '<b>${nd.t.a}</b>'. (At every step the PDA could also guess the middle: that is a separate branch.)`
-        : nd.t.a===EPS? `Only Z₀ remains → move to q₂.${acc&&i===path.length-1?` <span class="verdict ok">all input read in q₂: accept</span>`:""}`
-        : `Match '<b>${nd.t.a}</b>' with the top of the stack and pop.`;
-      const tail=i=>i===path.length-1&&!acc? ` <span class="verdict bad">every branch dies: reject</span>`:"";
-      $("#wr-tr",el).innerHTML=path.map((id,j)=>`<div data-j="${j}">${j?"⊢ ":"&nbsp;&nbsp;"}${esc(idStr(res.nodes[id],res.w))}</div>`).join("");
-      if(p1) p1.destroy(); if(p2) p2.destroy();
-      p1=new Player($("#wr-step",el),{frames:path.length,speed:850,render:i=>{ const nd=res.nodes[path[i]];
-        G.show(g,{nodes:{[nd.q]:i===path.length-1?(acc?"ok":"bad"):"act"},edges:nd.t?{[nd.t.q+"→"+nd.t.p]:"act"}:{}});
-        $("#wr-stk",el).innerHTML=stackHTML(nd.st);
-        $("#wr-tape",el).innerHTML=tapeHTML(res.w.length?res.w:[""],{big:true,cls:k=>k<nd.i?"done":k===nd.i?"cur head":""});
-        $$("#wr-tr>div",el).forEach((d,j)=>d.className=j===i?"cur":j>i?"fut":"");
-        $$("#wr-d>div",el).forEach(d=>d.className=nd.t===WWR.delta[+d.dataset.k]?"hl":"");
-        $("#wr-cap",el).innerHTML=why(nd,i)+tail(i); }});
-      p2=new Player($("#wr-tstep",el),{frames:path.length,speed:900,render:i=>{ const nd=res.nodes[path[i]];
-        $("#wr-tree",el).innerHTML=renderTree(idTreeFocused(res,path,i,{limit:60}),{gx:128,gy:56});
-        $("#wr-tcap",el).innerHTML=why(nd,i)+tail(i); }}); }
-    $("#wr-go",el).onclick=go; $("#wr-w",el).onkeydown=e=>{ if(e.key==="Enter") go(); };
-    $$("[data-x]",el).forEach(b=>b.onclick=()=>{ $("#wr-w",el).value=b.dataset.x; go(); }); go();
-  }});
-
-/* ---------- 3.V CFL closure ---------- */
-defSim({ id:"3-5", learn:s3_guide(s3_lessons[4]), set:3, q:"V", unit:"Unit 5", co:"CO5", tag:"SL", tool:"JFLAP + Python",
-  short:"CFLs not closed under ∩, complement",
-  title:"CFLs are not closed under intersection or complement",
-  question:"Example: {aⁿbⁿcᵐ} ∩ {aᵐbⁿcⁿ} = {aⁿbⁿcⁿ}, which is not context-free. Demonstrate with PDAs and string tests.",
-  build(el){
-    const P1={states:["q0","q1","q2"],start:"q0",Z0:"Z",finals:["q2"],delta:[T("q0","a","Z","q0","aZ"),T("q0","a","a","q0","aa"),T("q0",EPS,"Z","q1","Z"),T("q0",EPS,"a","q1","a"),T("q1","b","a","q1",""),T("q1",EPS,"Z","q2","Z"),T("q2","c","Z","q2","Z")]};
-    const P2={states:["p0","p1","p2","p3"],start:"p0",Z0:"Z",finals:["p3"],delta:[T("p0","a","Z","p0","Z"),T("p0",EPS,"Z","p1","Z"),T("p1","b","Z","p1","bZ"),T("p1","b","b","p1","bb"),T("p1",EPS,"Z","p2","Z"),T("p1",EPS,"b","p2","b"),T("p2","c","b","p2",""),T("p2",EPS,"Z","p3","Z")]};
-    const g1=pdaGraph(P1,{q0:[0,0],q1:[230,0],q2:[460,0]},{loops:{q0:"top",q1:"top",q2:"top"}}), g2=pdaGraph(P2,{p0:[0,0],p1:[210,0],p2:[420,0],p3:[620,0]},{loops:{p0:"top",p1:"top",p2:"top"}});
-    el.innerHTML=layout({
-      views:[{id:"r",label:"Run both PDAs",html:`<div class="toolbar"><label class="l">w</label><input type="text" id="cf-w" value="aabbcc" style="width:140px"><button class="pri" id="cf-go">Run</button><button class="chipbtn" data-x="aabbcc">aabbcc</button><button class="chipbtn" data-x="aabbc">aabbc</button><button class="chipbtn" data-x="abbcc">abbcc</button><span class="grow"></span><span id="cf-v"></span></div>
-          <div id="cf-tape"></div>
-          <div class="cols2"><div><h4>P₁ for L₁ = {aⁿbⁿcᵐ}</h4><div class="vp sm" id="cf-g1"></div><div class="row nw" style="align-items:flex-start;margin-top:8px"><div class="trace grow" id="cf-t1"></div><div id="cf-s1"></div></div></div>
-            <div><h4>P₂ for L₂ = {aᵐbⁿcⁿ}</h4><div class="vp sm" id="cf-g2"></div><div class="row nw" style="align-items:flex-start;margin-top:8px"><div class="trace grow" id="cf-t2"></div><div id="cf-s2"></div></div></div></div>
-          ${narr("cf-cap")}<div id="cf-step"></div>`},
-        {id:"p",label:"Pumping lemma",html:`<div class="small muted">Pick z = aⁿbⁿcⁿ. Adversary splits z = uvwxy with |vwx| ≤ n and vx ≠ ε. Pump with i.</div>
-          <div class="toolbar" style="flex-direction:column;align-items:stretch;gap:0">
-          <div class="slider-row"><span class="k">n (adversary)</span><input type="range" id="cp-n" min="1" max="5" value="3"><span class="v" id="cp-nv"></span></div>
-          <div class="slider-row"><span class="k">|u|</span><input type="range" id="cp-u" min="0" max="8" value="2"><span class="v" id="cp-uv"></span></div>
-          <div class="slider-row"><span class="k">|v|</span><input type="range" id="cp-v" min="0" max="3" value="1"><span class="v" id="cp-vv"></span></div>
-          <div class="slider-row"><span class="k">|w|</span><input type="range" id="cp-w" min="0" max="3" value="1"><span class="v" id="cp-wv"></span></div>
-          <div class="slider-row"><span class="k">|x|</span><input type="range" id="cp-x" min="0" max="3" value="1"><span class="v" id="cp-xv"></span></div>
-          <div class="slider-row"><span class="k">pump i</span><div class="seg" id="cp-i"></div></div></div>
-          <div class="vp" style="flex-direction:column;align-items:stretch;min-height:0"><h4>z = u v w x y &nbsp;(v, x amber · w violet)</h4><div id="cp-z"></div><h4>u vⁱ w xⁱ y</h4><div id="cp-p"></div></div>${narr("cp-cap")}`}],
-      tabs:[{id:"t",label:"String tests",html:`<div class="row nw"><input type="text" id="cf-list" class="grow" value="abc, aabbcc, aabbc, abbcc, aabc, ε, aaabbbccc, abcc"><button class="pri" id="cf-run">Test</button></div><div id="cf-tab" style="margin-top:10px"></div><p class="small muted">Click a row to run it. Every string accepted by both machines has equal numbers of a, b and c.</p>`},
-        {id:"c",label:"Closure proof",html:`<h4>Not closed under ∩</h4><p class="small">L₁ and L₂ are context-free (PDAs), but L₁ ∩ L₂ = {aⁿbⁿcⁿ} is <b>not</b> (pumping lemma). So CFLs are not closed under ∩ (HMU §7.3.4).</p>
-          <h4>So not closed under complement</h4><div class="math">L₁ ∩ L₂ = complement( L̄₁ ∪ L̄₂ )</div><p class="small">CFLs are closed under union. If they were also closed under complement, the right side would be a CFL for any CFLs L₁, L₂, so CFLs would be closed under ∩. Contradiction.</p>
-          <div class="callout ok small">Contrast: CFL ∩ <b>regular</b> is always a CFL (run a PDA and a DFA in parallel).</div>`},
-        {id:"a",label:"All splits",html:`<div id="cp-tab" class="tscroll"></div>`}]});
-    wire(el); const G1=gv($("#cf-g1",el)), G2=gv($("#cf-g2",el)); let rp;
-    const isL=s=>{ const m=s.match(/^(a*)(b*)(c*)$/); return !!m&&m[1].length===m[2].length&&m[2].length===m[3].length; };
-    function runW(w){ if(w===EPS)w=""; if(!/^[abc]{0,48}$/.test(w))return toast("Use up to 48 symbols from a, b and c."); $("#cf-w",el).value=w; const r1=runPDA(P1,w,"F"), r2=runPDA(P2,w,"F"); const a=r1.accept>=0, b=r2.accept>=0; const pa=bestPath(r1), pb=bestPath(r2); const n=Math.max(pa.length,pb.length);
-      $("#cf-v",el).innerHTML=`P₁ ${a?'<span class="verdict ok">✓</span>':'<span class="verdict bad">✗</span>'} P₂ ${b?'<span class="verdict ok">✓</span>':'<span class="verdict bad">✗</span>'} → ${a&&b?'<span class="verdict ok">w ∈ L₁∩L₂</span>':'<span class="verdict bad">w ∉ L₁∩L₂</span>'}`;
-      if(rp) rp.destroy();
-      rp=new Player($("#cf-step",el),{frames:n,speed:800,render:i=>{
-        const side=(r,p,Gv,g,tr,sk)=>{ const k=Math.min(i,p.length-1); const nd=r.nodes[p[k]];
-          Gv.show(g,{nodes:{[nd.q]:k===p.length-1?(r.accept>=0?"ok":"bad"):"act"},edges:nd.t&&k===i?{[nd.t.q+"→"+nd.t.p]:"act"}:{}});
-          $(tr,el).innerHTML=p.map((id,j)=>`<div class="${j===k?'cur':j>k?'fut':''}">${j?"⊢ ":"&nbsp;&nbsp;"}${esc(idStr(r.nodes[id],r.w))}</div>`).join(""); $(sk,el).innerHTML=stackHTML(nd.st); return nd; };
-        const x=side(r1,pa,G1,g1,"#cf-t1","#cf-s1"); side(r2,pb,G2,g2,"#cf-t2","#cf-s2");
-        $("#cf-tape",el).innerHTML=tapeHTML([...w].length?[...w]:[""],{big:true,cls:k=>k<x.i?"done":k===x.i?"cur head":""});
-        $("#cf-cap",el).innerHTML= i>=n-1? `P₁ checks #a = #b, P₂ checks #b = #c. ${a&&b?"Both accept, so #a = #b = #c: w ∈ {aⁿbⁿcⁿ}.":"At least one rejects, so w ∉ L₁ ∩ L₂."} No <b>single</b> PDA can check both at once.` : `P₁ uses its stack to count a's against b's; P₂ ignores the a's and counts b's against c's.`; }}); }
-    function test(){ const list=$("#cf-list",el).value.split(",").map(s=>s.trim()).map(s=>s===EPS?"":s);
-      if(list.length>40||list.some(w=>!/^[abc]{0,48}$/.test(w)))return toast("Use up to 40 words of at most 48 a, b or c symbols."); const rows=list.map(w=>{ const a=runPDA(P1,w,"F").accept>=0, b=runPDA(P2,w,"F").accept>=0; return [w||EPS,a?"✓":"✗",b?"✓":"✗",a&&b?"✓":"✗",isL(w)?"✓":"✗"]; });
-      $("#cf-tab",el).innerHTML=table(["w","P₁","P₂","both","aⁿbⁿcⁿ?"],rows,{click:true,cellCls:(r,c)=>c>0?(rows[r][c]==="✓"?"ok":"bad"):""});
-      $$("#cf-tab tr[data-r]",el).forEach(tr=>tr.onclick=()=>{ switchPane(el,"v","r"); runW(list[+tr.dataset.r]); }); }
-    $("#cf-run",el).onclick=test; $("#cf-go",el).onclick=()=>runW($("#cf-w",el).value.trim()); $("#cf-w",el).onkeydown=e=>{ if(e.key==="Enter") runW($("#cf-w",el).value.trim()); };
-    $$("[data-x]",el).forEach(b=>b.onclick=()=>runW(b.dataset.x));
-    test(); runW("aabbcc");
-    let I=0; $("#cp-i",el).innerHTML=[0,1,2,3].map(v=>`<button data-i="${v}">${v}</button>`).join("");
-    const cnt=(s,ch)=>s.split(ch).length-1;
-    function draw(){ const n=+$("#cp-n",el).value; const z="a".repeat(n)+"b".repeat(n)+"c".repeat(n); const N=z.length;
-      const U=$("#cp-u",el); U.max=N-1; const u=Math.min(+U.value,N-1); U.value=u;
-      const V=$("#cp-v",el), W=$("#cp-w",el), X=$("#cp-x",el);
-      V.max=Math.min(n,N-u); const v=Math.min(+V.value,+V.max); V.value=v;
-      W.max=Math.min(n-v,N-u-v); const w=Math.min(+W.value,+W.max); W.value=w;
-      X.max=Math.min(n-v-w,N-u-v-w); const x=Math.min(+X.value,+X.max); X.value=x;
-      ({n,u,v,w,x}); ["n","u","v","w","x"].forEach(k=>$("#cp-"+k+"v",el).textContent=({n,u,v,w,x})[k]);
-      const parts=[z.slice(0,u),z.slice(u,u+v),z.slice(u+v,u+v+w),z.slice(u+v+w,u+v+w+x),z.slice(u+v+w+x)];
-      const cl=["","y","w","y",""]; const segCls=[]; parts.forEach((p,k)=>{ for(const _ of p) segCls.push(cl[k]); });
-      $("#cp-z",el).innerHTML=tapeHTML([...z],{cls:i=>segCls[i]});
-      const P=parts[0]+parts[1].repeat(I)+parts[2]+parts[3].repeat(I)+parts[4];
-      const pc=[]; [[parts[0],""],[parts[1].repeat(I),"y"],[parts[2],"w"],[parts[3].repeat(I),"y"],[parts[4],""]].forEach(([s,c])=>{ for(const _ of s) pc.push(c); });
-      $("#cp-p",el).innerHTML=P?tapeHTML([...P],{cls:i=>pc[i]}):`<div style="text-align:center"><span class="idbox">ε</span></div>`;
-      const legal=v+x>=1 && v+w+x<=n;
-      $("#cp-cap",el).innerHTML= !legal? `<span class="verdict mid">illegal split: need vx ≠ ε</span>` : `#a = ${cnt(P,"a")}, #b = ${cnt(P,"b")}, #c = ${cnt(P,"c")} → `+(isL(P)?`<span class="verdict mid">still in L: try another i</span>`:`<span class="verdict ok">∉ L</span>`)+` &nbsp;<span class="faint">The window vwx touches at most two of the three blocks, so pumping cannot keep all three counts equal.</span>`;
-      $$("[data-i]",el).forEach(b=>b.classList.toggle("on",+b.dataset.i===I)); }
-    function all(){ const n=+$("#cp-n",el).value; const z="a".repeat(n)+"b".repeat(n)+"c".repeat(n); let tot=0, fail=0; const rows=[];
-      for(let u=0;u<z.length;u++) for(let v=0;v<=n;v++) for(let w=0;v+w<=n;w++) for(let x=0;v+w+x<=n;x++){ if(v+x<1||u+v+w+x>z.length) continue; tot++;
-        const p=[z.slice(0,u),z.slice(u,u+v),z.slice(u+v,u+v+w),z.slice(u+v+w,u+v+w+x),z.slice(u+v+w+x)];
-        const r0=isL(p[0]+p[2]+p[4]), r2=isL(p[0]+p[1]+p[1]+p[2]+p[3]+p[3]+p[4]); if(!r0||!r2) fail++; if(rows.length<60) rows.push([p[0]||EPS,p[1]||EPS,p[2]||EPS,p[3]||EPS,p[4]||EPS,r0?"∈":"∉",r2?"∈":"∉"]); }
-      $("#cp-tab",el).innerHTML=`<p class="small"><b>${fail} of ${tot}</b> legal splits fail for i = 0 or i = 2.${fail===tot?" <span class='verdict ok'>every split fails → not context-free</span>":""}</p>`+table(["u","v","w","x","y","i=0","i=2"],rows,{cellCls:(r,c)=>c>=5?(rows[r][c]==="∉"?"ok":"bad"):""}); }
-    ["#cp-n","#cp-u","#cp-v","#cp-w","#cp-x"].forEach(s=>$(s,el).oninput=()=>{ draw(); if(s==="#cp-n") all(); }); $$("[data-i]",el).forEach(b=>b.onclick=()=>{ I=+b.dataset.i; draw(); });
-    draw(); all();
-  }});
-
-/* ============================== SET 4 ============================== */
-
-/* ---------- 4.I Product construction ---------- */
-
-
-
-
-defSim({ id:"4-1", set:4, q:"I", unit:"Unit 1", co:"CO1", tool:"JFLAP",
-  short:"Product DFA (#a mod 3, #b even)",
-  title:"DFA by product construction",
-  question:"Strings over {a,b} where the number of a's is a multiple of 3 and the number of b's is even.",
-  jflap:["Build A₁ (3 states counting a mod 3) and A₂ (2 states for the parity of b).","Draw the 6-state product DFA with states named (i, E/O). JFLAP has no one-click product, so build it from the transition table.","<b>Input → Multiple Run</b>: test aaabb, ababab, ab … and compare with A₁ and A₂ separately."],
-  build(el){
-    const P=["0","1","2"], Q=["E","O"]; const d1=(i,c)=>c==="a"?String((+i+1)%3):i, d2=(j,c)=>c==="b"?(j==="E"?"O":"E"):j;
-    const g1={nodes:P.map((p,k)=>({id:p,label:p,x:k*150,y:0,start:p==="0",final:p==="0"})),edges:[{from:"0",to:"1",label:"a"},{from:"1",to:"2",label:"a"},{from:"2",to:"0",label:"a",curve:-35},...P.map(p=>({from:p,to:p,label:"b",loop:"top"}))]};
-    const g2={nodes:[{id:"E",label:"E",x:0,y:0,start:true,final:true},{id:"O",label:"O",x:160,y:0}],edges:[{from:"E",to:"O",label:"b"},{from:"O",to:"E",label:"b"},{from:"E",to:"E",label:"a",loop:"top"},{from:"O",to:"O",label:"a",loop:"top"}]};
-    const id=(p,q)=>p+q, lab=(p,q)=>`(${p},${q})`;
-    const gp={nodes:[],edges:[]}; P.forEach((p,k)=>Q.forEach((q,j)=>gp.nodes.push({id:id(p,q),label:lab(p,q),x:k*240,y:j*210,start:p==="0"&&q==="E",final:p==="0"&&q==="E"})));
-    P.forEach(p=>Q.forEach(q=>{ gp.edges.push({from:id(p,q),to:id(d1(p,"a"),d2(q,"a")),label:"a",curve:p==="2"?(q==="E"?-48:48):undefined}); gp.edges.push({from:id(p,q),to:id(d1(p,"b"),d2(q,"b")),label:"b"}); }));
-    el.innerHTML=layout({
-      views:[{id:"c",label:"Build the product",html:`<div class="cols2"><div><h4>A₁: #a ≡ 0 (mod 3)</h4><div class="vp sm" id="pc-g1"></div></div><div><h4>A₂: #b even</h4><div class="vp sm" id="pc-g2"></div></div></div>
-          <div><h4>Product A = A₁ × A₂ · L(A) = L(A₁) ∩ L(A₂)</h4><div class="vp mid" id="pc-g"></div></div>${narr("pc-cap")}<div id="pc-step"></div>`},
-        {id:"r",label:"Run a string",html:`<div class="toolbar"><label class="l">w</label><input type="text" id="pc-w" value="abaabab" style="width:160px"><button class="pri" id="pc-go">Run</button><button class="chipbtn" data-x="aaabb">aaabb</button><button class="chipbtn" data-x="ababab">ababab</button><button class="chipbtn" data-x="aabb">aabb</button></div>
-          <div id="pc-tape"></div><div class="cols3"><div><h4>A₁</h4><div class="vp sm" id="pc-r1"></div></div><div><h4>A₂</h4><div class="vp sm" id="pc-r2"></div></div><div><h4>Product</h4><div class="vp sm" id="pc-rp"></div></div></div>${narr("pc-rcap")}<div id="pc-rstep"></div>`}],
-      tabs:[{id:"t",label:"Transition table",html:`<div id="pc-t"></div>`},
-        {id:"f",label:"Construction",html:`<div class="math">Q = Q₁ × Q₂ = 3 × 2 = 6 states
-δ((p, q), x) = (δ₁(p, x), δ₂(q, x))
-start = (0, E)
-F = F₁ × F₂ = {(0, E)}</div><p class="small muted">HMU §4.2.1, Theorem 4.8: regular languages are closed under intersection. Change F to F₁×Q₂ ∪ Q₁×F₂ and the same machine accepts the union.</p>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el);
-    const A1=gv($("#pc-g1",el)), A2=gv($("#pc-g2",el)), AP=gv($("#pc-g",el));
-    const fr=[]; const known=[id("0","E")], E=new Set(); const q=[["0","E"]];
-    fr.push({known:[...known],E:new Set(),cur:id("0","E"),msg:"Start with the pair of start states <b>(0, E)</b>."});
-    while(q.length){ const [p,s]=q.shift(); for(const c of ["a","b"]){ const p2=d1(p,c), s2=d2(s,c); const k=id(p2,s2); const isNew=!known.includes(k); if(isNew){ known.push(k); q.push([p2,s2]); }
-        E.add(id(p,s)+"→"+k+"|"+c); fr.push({known:[...known],E:new Set(E),cur:id(p,s),newE:id(p,s)+"→"+k,c,comp:[p,s,p2,s2],msg:`δ((${p},${s}), <b>${c}</b>) = (δ₁(${p},${c}), δ₂(${s},${c})) = <b>(${p2},${s2})</b>${isNew?' <span class="verdict mid">new</span>':""}`}); } }
-    fr.push({known:[...known],E,done:true,msg:`<span class="verdict ok">done</span> All 6 pairs are reachable. The only accepting pair is (0, E): #a ≡ 0 mod 3 <b>and</b> #b even.`});
-    new Player($("#pc-step",el),{frames:fr.length,speed:850,render:i=>{ const f=fr[i];
-      const g={...gp,edges:gp.edges.filter(e=>f.E.has(e.from+"→"+e.to+"|"+e.label))}; const hide=new Set(gp.nodes.map(n=>n.id).filter(x=>!f.known.includes(x)));
-      AP.show(g,{nodes:f.done?{"0E":"ok"}:f.cur?{[f.cur]:"act"}:{},edges:f.newE?{[f.newE]:"new"}:{},hide,token:false}); $("#pc-cap",el).innerHTML=f.msg;
-      A1.show(g1,{nodes:f.comp?{[f.comp[0]]:"act",[f.comp[2]]:f.comp[0]===f.comp[2]?"act":"set"}:{},edges:f.comp?{[f.comp[0]+"→"+f.comp[2]]:"act"}:{}});
-      A2.show(g2,{nodes:f.comp?{[f.comp[1]]:"act",[f.comp[3]]:f.comp[1]===f.comp[3]?"act":"set"}:{},edges:f.comp?{[f.comp[1]+"→"+f.comp[3]]:"act"}:{}});
-      const rows=P.flatMap(p=>Q.map(s=>[(p==="0"&&s==="E"?"→*":"")+lab(p,s),...["a","b"].map(c=>f.E.has(id(p,s)+"→"+id(d1(p,c),d2(s,c))+"|"+c)?lab(d1(p,c),d2(s,c)):"")]));
-      $("#pc-t",el).innerHTML=table(["state","a","b"],rows,{cellCls:(r,c)=>{ const p=P[Math.floor(r/2)], s=Q[r%2]; return f.cur===id(p,s)&&c===1+["a","b"].indexOf(f.c)?"hl":""; }}); }});
-    const R1=gv($("#pc-r1",el)), R2=gv($("#pc-r2",el)), RP=gv($("#pc-rp",el),{scale:1}); let rs;
-    function run(){ const w=[...$("#pc-w",el).value.trim()]; if(w.length>256||w.some(c=>!"ab".includes(c)))return toast("Use up to 256 symbols from a and b."); let p="0", s="E"; const st=[[p,s]]; for(const c of w){ p=d1(p,c); s=d2(s,c); st.push([p,s]); }
-      if(rs) rs.destroy();
-      rs=new Player($("#pc-rstep",el),{frames:st.length,speed:750,render:i=>{ const [p,s]=st[i]; const end=i===st.length-1; const [pp,ps]=i?st[i-1]:[null,null];
-        R1.show(g1,{nodes:{[p]:end?(p==="0"?"ok":"bad"):"act"},edges:i?{[pp+"→"+p]:"act"}:{}});
-        R2.show(g2,{nodes:{[s]:end?(s==="E"?"ok":"bad"):"act"},edges:i?{[ps+"→"+s]:"act"}:{}});
-        RP.show(gp,{nodes:{[id(p,s)]:end?(p==="0"&&s==="E"?"ok":"bad"):"act"},edges:i?{[id(pp,ps)+"→"+id(p,s)]:"act"}:{}});
-        $("#pc-tape",el).innerHTML=tapeHTML(w.length?w:[""],{big:true,cls:k=>k<i-1?"done":k===i-1?"cur head":""});
-        const na=w.slice(0,i).filter(c=>c==="a").length, nb=i-na;
-        $("#pc-rcap",el).innerHTML=`Read ${i} symbol(s): #a = ${na} → A₁ in <b>${p}</b>; #b = ${nb} → A₂ in <b>${s}</b>; product in <b>(${p},${s})</b>.`+(end?` ${p==="0"&&s==="E"?'<span class="verdict ok">accepted by all three</span>':`<span class="verdict bad">rejected</span> (A₁ ${p==="0"?"accepts":"rejects"}, A₂ ${s==="E"?"accepts":"rejects"})`}`:""); }}); }
-    $("#pc-go",el).onclick=run; $("#pc-w",el).onkeydown=e=>{ if(e.key==="Enter") run(); };
-    $$("[data-x]",el).forEach(b=>b.onclick=()=>{ $("#pc-w",el).value=b.dataset.x; run(); }); run();
-  }});
-
-/* ---------- 4.II Algebraic laws ---------- */
-defSim({ id:"4-2", set:4, q:"II", unit:"Unit 2", co:"CO2", tool:"JFLAP",
-  short:"Algebraic laws of REs",
-  title:"Checking algebraic laws of regular expressions",
-  question:"Check algebraic laws such as (a+b)* = (a*b*)* by converting both sides to DFAs and comparing them (JFLAP: Compare Equivalence).",
-  jflap:["Enter each side in a <b>Regular Expression</b> window and <b>Convert → Convert to NFA</b>, then <b>Convert to DFA</b>, then <b>Minimize DFA</b>.","With both DFAs open: <b>Test → Compare Equivalence</b> and pick the other machine.","JFLAP answers equivalent / not equivalent. The table-filling grid here shows <i>why</i>."],
-  build(el){
-    const PRE=[["(a+b)*","(a*b*)*","(L+M)* = (L*M*)*"],["(a*)*","a*","(L*)* = L*"],["(ab)*a","a(ba)*","shifting law"],["a(b+c)","ab+ac","distributive law"],["(a+b)*","a*b*","false law"],["(a+b)*a","a(a+b)*","false law"]];
-    el.innerHTML=layout({
-      toolbar:`<label class="l">R</label><input type="text" id="eq-r" value="(a+b)*" style="width:150px"><label class="l">S</label><input type="text" id="eq-s" value="(a*b*)*" style="width:150px"><button class="pri" id="eq-go">Compare</button>
-        <select id="eq-pre">${PRE.map((p,k)=>`<option value="${k}">${esc(p[0])} = ${esc(p[1])} · ${p[2]}</option>`).join("")}</select><span id="eq-err" class="err"></span>`,
-      views:[{id:"d",label:"Both DFAs",html:`<div class="row"><span class="grow"></span><span id="eq-v"></span></div><div class="cols2"><div><h4>DFA for R <span class="faint" id="eq-ir"></span></h4><div class="vp mid" id="eq-gr"></div></div><div><h4>DFA for S <span class="faint" id="eq-is"></span></h4><div class="vp mid" id="eq-gs"></div></div></div>${narr("eq-dcap")}`},
-        {id:"t",label:"Table-filling",html:`<div class="row"><span class="small muted">States A, B, … come from R; 1, 2, … from S. Outlined cell = pair of start states.</span><span class="grow"></span><span id="eq-v2"></span></div><div class="vp mid" id="eq-tab"></div>${narr("eq-cap")}<div id="eq-step"></div>`}],
-      tabs:[{id:"c",label:"Verdict",html:`<div id="eq-ce"></div>`},
-        {id:"p",label:"Pipeline",html:`<div class="math">1. RE → ε-NFA     (HMU Thm 3.7)
-2. ε-NFA → DFA    (subset construction)
-3. Table-filling on both DFAs together
-R = S  ⇔  start states NOT distinguishable</div><h4>How a pair gets marked</h4><p class="small"><b>Round 0:</b> mark {p, q} if exactly one is accepting.<br><b>Round k:</b> mark {p, q} if on some symbol x the pair {δ(p,x), δ(q,x)} is already marked.<br>Repeat until nothing changes. Unmarked pairs are equivalent (they merge when minimising, §4.4.3).</p>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el); const GA=gv($("#eq-gr",el)), GB=gv($("#eq-gs",el)); let player;
-    function toDFA(re, alpha){ const enfa=reToENFA(re); const nfa={states:[...Array(enfa.n).keys()],start:enfa.start,finals:enfa.finals,trans:enfa.trans};
-      const sc=subsetConstruct(nfa,alpha,true,nfa.states); const dfa=dfaFromSubset(sc); const tf=tableFill(dfa);
-      const cls=[]; dfa.states.forEach(s=>{ const c=cls.find(c=>!tf.marked.has(tf.key(c[0],s))); if(c) c.push(s); else cls.push([s]); });
-      // minimise so the drawings stay small and readable
-      const rep={}; cls.forEach((c,i)=>c.forEach(s=>rep[s]=i)); const d={}; cls.forEach((c,i)=>{ d[i]={}; alpha.forEach(a=>d[i][a]=rep[dfa.d[c[0]][a]]); });
-      const min={states:cls.map((_,i)=>i),alpha,start:rep[dfa.start],finals:new Set(cls.map((c,i)=>dfa.finals.has(c[0])?i:null).filter(x=>x!=null)),d};
-      // renumber so start = 0 in BFS order
-      const ord=[min.start]; for(let k=0;k<ord.length;k++) alpha.forEach(a=>{ const t=min.d[ord[k]][a]; if(!ord.includes(t)) ord.push(t); });
-      const re2={}; ord.forEach((s,i)=>re2[s]=i); const D2={}; ord.forEach(s=>{ D2[re2[s]]={}; alpha.forEach(a=>D2[re2[s]][a]=re2[min.d[s][a]]); });
-      const out={states:ord.map((_,i)=>i),alpha,start:0,finals:new Set([...min.finals].filter(s=>ord.includes(s)).map(s=>re2[s])),d:D2};
-      out.info=`(ε-NFA ${enfa.n} → DFA ${dfa.states.length} → minimal ${ord.length})`; return out; }
-    function graphOf(D,names){ const pos=layoutLayers(D.states,D.states.flatMap(s=>D.alpha.map(a=>({from:s,to:D.d[s][a]}))),D.start,{dx:170,dy:110});
-      const g={nodes:D.states.map(s=>({id:names(s),label:names(s),x:pos[s].x,y:pos[s].y,start:s===D.start,final:D.finals.has(s)})),edges:[]};
-      D.states.forEach(s=>D.alpha.forEach(a=>g.edges.push({from:names(s),to:names(D.d[s][a]),label:a}))); return g; }
-    function go(){try{compute()}catch(e){toast(e.message)}} function compute(){if(["#eq-r","#eq-s"].some(x=>$(x,el).value.length>60))return toast("Use expressions up to 60 characters."); let r,s; try{ r=RE.parse($("#eq-r",el).value); s=RE.parse($("#eq-s",el).value); $("#eq-err",el).textContent=""; }catch(e){ $("#eq-err",el).textContent="Parse error: "+e.message; return; }
-      const alpha=[...new Set([...RE.syms(r),...RE.syms(s)])].sort(); if(!alpha.length) alpha.push("a");
-      const A=toDFA(r,alpha), B=toDFA(s,alpha); const nA=i=>String.fromCharCode(65+i), nB=i=>String(i+1);
-      $("#eq-ir",el).textContent=A.info; $("#eq-is",el).textContent=B.info;
-      const gA=graphOf(A,nA), gB=graphOf(B,nB);
-      const U={states:[...A.states.map(nA),...B.states.map(nB)],alpha,finals:new Set([...[...A.finals].map(nA),...[...B.finals].map(nB)]),d:{}};
-      A.states.forEach(x=>{ U.d[nA(x)]={}; alpha.forEach(a=>U.d[nA(x)][a]=nA(A.d[x][a])); }); B.states.forEach(x=>{ U.d[nB(x)]={}; alpha.forEach(a=>U.d[nB(x)][a]=nB(B.d[x][a])); });
-      const tf=tableFill(U); const sk=tf.key(nA(A.start),nB(B.start)); const eq=!tf.marked.has(sk);
-      const V=eq? `<span class="verdict ok">L(R) = L(S): the law holds</span>` : `<span class="verdict bad">L(R) ≠ L(S): not a law</span>`;
-      $("#eq-v",el).innerHTML=V; $("#eq-v2",el).innerHTML=V;
-      let ce=null; { const seen=new Set(), q=[[A.start,B.start,""]]; while(q.length){ const [x,y,w]=q.shift(); const k=x+","+y; if(seen.has(k)) continue; seen.add(k);
-          if(A.finals.has(x)!==B.finals.has(y)){ ce={w,inR:A.finals.has(x)}; break; } alpha.forEach(a=>q.push([A.d[x][a],B.d[y][a],w+a])); } }
-      $("#eq-ce",el).innerHTML=`<p>${V}</p>`+(ce? `<h4>Shortest distinguishing string</h4><div class="idbox">${esc(ce.w||EPS)}</div><p class="small">is in L(${ce.inR?"R":"S"}) but not in L(${ce.inR?"S":"R"}).</p>` : `<p class="small">No string tells R and S apart: the start states of the two DFAs are equivalent.</p>`);
-      $("#eq-dcap",el).innerHTML= eq? `Both expressions give the <b>same minimal DFA</b> (up to renaming) → they describe the same language.` : `The minimal DFAs differ. ${ce?`For example "<b>${esc(ce.w||EPS)}</b>" is in L(${ce.inR?"R":"S"}) only.`:""}`;
-      GA.show(gA,{nodes:{[nA(A.start)]:eq?"ok":"bad"},token:false}); GB.show(gB,{nodes:{[nB(B.start)]:eq?"ok":"bad"},token:false});
-      const S=U.states; const nR=tf.rounds.length;
-      if(player) player.destroy();
-      player=new Player($("#eq-step",el),{frames:nR+2,speed:1200,render:i=>{ const upto=i-1;
-        let h=`<table class="t" style="width:auto">`; for(let a=1;a<S.length;a++){ h+=`<tr><th>${S[a]}</th>`; for(let b=0;b<a;b++){ const k=tf.key(S[a],S[b]); const m=tf.marked.get(k);
-            const shown=m && m.round<=upto; const isStart=k===sk; const fresh=m&&m.round===upto;
-            h+=`<td class="${fresh?'hl':''}" style="min-width:46px;height:36px;${isStart?'outline:2px solid var(--accent);outline-offset:-3px;':''}" title="${m?esc(m.why):''}">${shown?`✕<sub style="color:var(--faint)">${m.round}</sub>`:""}</td>`; } h+="</tr>"; }
-        h+=`<tr><th></th>${S.slice(0,-1).map(x=>`<th>${x}</th>`).join("")}</tr></table>`; $("#eq-tab",el).innerHTML=h;
-        if(i===0) $("#eq-cap",el).innerHTML=`Put both DFAs side by side and compare every pair of states. The outlined cell is {${nA(A.start)}, ${nB(B.start)}}.`;
-        else if(i<=nR){ const ks=tf.rounds[upto]; $("#eq-cap",el).innerHTML=`<b>Round ${upto}:</b> ${ks.length} pair(s) marked. ${upto===0?"Each has one accepting and one non-accepting state.":"e.g. {"+ks[0].replace("|",", ")+"}: "+esc(tf.marked.get(ks[0]).why)}`; }
-        else $("#eq-cap",el).innerHTML= eq? `No new marks. The start pair {${nA(A.start)}, ${nB(B.start)}} is <b>unmarked</b> → <span class="verdict ok">R = S</span>` : `The start pair {${nA(A.start)}, ${nB(B.start)}} is <b>marked</b> (round ${tf.marked.get(sk).round}) → <span class="verdict bad">R ≠ S</span>`; }}); }
-    $("#eq-go",el).onclick=go; ["#eq-r","#eq-s"].forEach(s=>$(s,el).onkeydown=e=>{ if(e.key==="Enter") go(); });
-    $("#eq-pre",el).onchange=e=>{ const p=PRE[+e.target.value]; $("#eq-r",el).value=p[0]; $("#eq-s",el).value=p[1]; go(); }; go();
-  }});
-
-/* ---------- 4.III Ambiguity in regular expressions ---------- */
-defSim({ id:"4-3", set:4, q:"III", unit:"Unit 3", co:"CO3", tool:"Python",
-  short:"Ambiguous regular expressions",
-  title:"Ambiguity in regular expressions",
-  question:"(a|ab)(c|bc) matches “abc” in two ways. List both matches and give an equivalent unambiguous expression.",
-  build(el){
-    el.innerHTML=layout({
-      toolbar:`<label class="l">R₁</label><input type="text" id="ra-r" value="(a+ab)(c+bc)" style="width:150px"><label class="l">R₂</label><input type="text" id="ra-s" value="a(c+bc+bbc)" style="width:150px"><label class="l">w</label><input type="text" id="ra-w" value="abc" style="width:90px"><button class="pri" id="ra-go">Match</button>`,
-      views:[{id:"v",html:`<div class="cols2"><div><div class="row"><h4 style="margin:0">R₁ = <span class="mono" id="ra-p1"></span></h4><span class="grow"></span><span id="ra-v1"></span></div><div class="vp mid" id="ra-g1" style="margin-top:8px"></div><div id="ra-m1"></div></div>
-          <div><div class="row"><h4 style="margin:0">R₂ = <span class="mono" id="ra-p2"></span></h4><span class="grow"></span><span id="ra-v2"></span></div><div class="vp mid" id="ra-g2" style="margin-top:8px"></div><div id="ra-m2"></div></div></div>
-          <div id="ra-tape"></div>${narr("ra-cap")}<div id="ra-step"></div>`}],
-      tabs:[{id:"l",label:"Language",html:`<div id="ra-lang"></div>`},
-        {id:"e",label:"Explanation",html:`<p class="small">Number every symbol in the expression (a₁, a₂, b₃ …). A <b>match</b> of w reads w as a sequence of these positions: one accepting path in the position (Glushkov) automaton.</p><p class="small">An expression is <b>ambiguous</b> if some string has two different matches. (a+ab)(c+bc) reads abc as <b>a · bc</b> and as <b>ab · c</b>: same language, two parses. A regex engine that records groups returns different captures for each.</p><div class="callout ok small">Fix: list the language {ac, abc, abbc} and factor out the common prefix: <b>a(c + bc + bbc)</b>. Every string now has exactly one match.</div>`}]});
-    wire(el); const V1=gv($("#ra-g1",el)), V2=gv($("#ra-g2",el)); let player;
-    function glushkov(re){ let m=0; const ch={}; const follow={};
-      function lin(r){ if(r.t==="sym"){ const p=++m; ch[p]=r.c; follow[p]=new Set(); return {...r,p}; } const o={...r}; if(r.a) o.a=lin(r.a); if(r.b) o.b=lin(r.b); return o; }
-      const L=lin(re);
-      function an(r){ switch(r.t){ case "sym": return {n:false,f:[r.p],l:[r.p]}; case "eps": return {n:true,f:[],l:[]}; case "empty": return {n:false,f:[],l:[]};
-        case "alt": { const A=an(r.a),B=an(r.b); return {n:A.n||B.n,f:[...A.f,...B.f],l:[...A.l,...B.l]}; }
-        case "cat": { const A=an(r.a),B=an(r.b); A.l.forEach(p=>B.f.forEach(q=>follow[p].add(q))); return {n:A.n&&B.n,f:A.n?[...A.f,...B.f]:A.f,l:B.n?[...A.l,...B.l]:B.l}; }
-        case "star": { const A=an(r.a); A.l.forEach(p=>A.f.forEach(q=>follow[p].add(q))); return {n:true,f:A.f,l:A.l}; } } }
-      const R=an(L); const factors=[]; (function fl(r){ if(r.t==="cat"){ fl(r.a); fl(r.b); } else factors.push(r); })(L);
-      const fOf={}; factors.forEach((f,i)=>{ (function walk(r){ if(r.t==="sym") fOf[r.p]=i; if(r.a) walk(r.a); if(r.b) walk(r.b); })(f); });
-      function str(r){ switch(r.t){ case "sym": return r.c+[...String(r.p)].map(d=>SUB[d]).join(""); case "eps": return EPS; case "empty": return "∅";
-        case "alt": return str(r.a)+" + "+str(r.b); case "cat": { const w=x=>x.t==="alt"?"("+str(x)+")":str(x); return w(r.a)+w(r.b); } case "star": return (r.a.t==="sym"?str(r.a):"("+str(r.a)+")")+"*"; } }
-      return {m,ch,follow,first:R.f,last:new Set(R.l),nullable:R.n,fOf,str:str(L)}; }
-    function matches(G,w){ let budget=20000; const out=[]; (function dfs(st,i,path){ if(out.length>20) return; if(--budget<0)throw Error("Path limit reached. Try a shorter word."); if(i===w.length){ if((st===0&&G.nullable)||(st>0&&G.last.has(st))) out.push(path); return; }
-        const next=st===0?G.first:[...G.follow[st]]; for(const q of next) if(G.ch[q]===w[i]) dfs(q,i+1,[...path,q]); })(0,0,[]); return out; }
-    function lang(G,alpha,maxL){ const res=[]; (function gen(w){ if(w.length>maxL) return; const k=matches(G,[...w]).length; if(k) res.push([w||EPS,k]); for(const a of alpha) gen(w+a); })(""); return res; }
-    const sub=p=>[...String(p)].map(d=>SUB[d]).join("");
-    function graph(G){ const ids=[0,...Array.from({length:G.m},(_,i)=>i+1)]; const edges=[]; G.first.forEach(q=>edges.push({from:0,to:q,label:G.ch[q]}));
-      for(let p=1;p<=G.m;p++) G.follow[p].forEach(q=>edges.push({from:p,to:q,label:G.ch[q]}));
-      const pos=layoutLayers(ids,edges,0,{dx:140,dy:90,longest:true}); return {nodes:ids.map(i=>({id:i,label:i===0?"0":G.ch[i]+sub(i),x:pos[i].x,y:pos[i].y,start:i===0,final:i===0?G.nullable:G.last.has(i)})),edges}; }
-    const COLORS=["var(--set)","var(--accent2)","var(--ok)","var(--act)"]; const MC=["path","set"];
-    function matchList(G,M,w,upto){ return M.map((path,mi)=>{ const parts=[]; path.forEach((q,i)=>{ const f=G.fOf[q]; if(!parts[f]) parts[f]=""; parts[f]+=w[i]; });
-      return `<div class="callout small" style="border-color:var(--${MC[mi%2]})"><b style="color:var(--${MC[mi%2]})">Match ${mi+1}:</b> ${path.map((q,i)=>`<span style="${i<upto?"font-weight:800":"opacity:.45"}">${G.ch[q]}${sub(q)}</span>`).join(" ")} &nbsp;→&nbsp; <span class="mono">${parts.map((p,fi)=>`<span style="color:${COLORS[fi%4]};font-weight:700">${p||EPS}</span>`).join(" · ")}</span></div>`; }).join(""); }
-    function go(){try{compute()}catch(e){toast(e.message)}} function compute(){if(["#ra-r","#ra-s"].some(x=>$(x,el).value.length>60))return toast("Use expressions up to 60 characters."); let r,s; try{ r=RE.parse($("#ra-r",el).value); s=RE.parse($("#ra-s",el).value); }catch(e){ return toast(e.message); }
-      const w=[...$("#ra-w",el).value.trim()]; if(w.length>64||new Set([...RE.syms(r),...RE.syms(s)]).size>5)return toast("Use at most 5 distinct symbols and a word of length ≤ 64."); const G1=glushkov(r), G2=glushkov(s); const M1=matches(G1,w), M2=matches(G2,w); const g1=graph(G1), g2=graph(G2);
-      $("#ra-p1",el).textContent=G1.str; $("#ra-p2",el).textContent=G2.str;
-      const vd=M=>M.length>1? `<span class="verdict bad">${M.length} matches: ambiguous</span>` : M.length? `<span class="verdict ok">exactly 1 match</span>` : `<span class="verdict mid">no match</span>`;
-      $("#ra-v1",el).innerHTML=vd(M1); $("#ra-v2",el).innerHTML=vd(M2);
-      const alpha=[...new Set([...RE.syms(r),...RE.syms(s)])].sort(); const L1=lang(G1,alpha,5), L2=lang(G2,alpha,5);
-      const all=uniq([...L1.map(x=>x[0]),...L2.map(x=>x[0])]).sort((a,b)=>a.length-b.length||a.localeCompare(b));
-      const rows=all.map(x=>[x,(L1.find(y=>y[0]===x)||[0,0])[1],(L2.find(y=>y[0]===x)||[0,0])[1]]); const same=rows.every(r=>(r[1]>0)===(r[2]>0));
-      $("#ra-lang",el).innerHTML=`<p>${same?'<span class="verdict ok">agree through length 5</span>':'<span class="verdict bad">different languages</span>'} <span class="small muted">(strings up to length 5)</span></p>`+table(["string","matches R₁","matches R₂"],rows,{cellCls:(ri,c)=>c>0?(rows[ri][c]>1?"bad":rows[ri][c]===1?"ok":"dim"):""});
-      const paint=(V,g,M,k)=>{ const hn={0:"act"}, he={}; M.forEach((path,mi)=>{ let prev=0; path.slice(0,k).forEach((q,j)=>{ const key=prev+"→"+q; he[key]=MC[mi%2]; hn[q]= j===k-1? (k===w.length?"ok":"act") : MC[mi%2]; prev=q; }); }); if(k>0) hn[0]=""; V.show(g,{nodes:hn,edges:he,token:false}); };
-      if(player) player.destroy();
-      player=new Player($("#ra-step",el),{frames:w.length+1,speed:1000,render:k=>{ paint(V1,g1,M1,k); paint(V2,g2,M2,k);
-        $("#ra-m1",el).innerHTML=matchList(G1,M1,w,k); $("#ra-m2",el).innerHTML=matchList(G2,M2,w,k);
-        $("#ra-tape",el).innerHTML=tapeHTML(w.length?w:[""],{big:true,cls:j=>j<k-1?"done":j===k-1?"cur head":""});
-        $("#ra-cap",el).innerHTML= k===0? `Follow every way of reading "<b>${w.join("")}</b>" through the numbered positions at the same time.` : k<w.length? `After '<b>${w[k-1]}</b>': R₁ has <b>${uniq(M1.map(p=>p[k-1])).length}</b> live position(s), R₂ has <b>${uniq(M2.map(p=>p[k-1])).length}</b>.` : `R₁ reads "${w.join("")}" in <b>${M1.length}</b> way(s); R₂ in <b>${M2.length}</b>. ${M1.length>1&&M2.length===1?"R₂ is the unambiguous rewrite.":""}`; }});
-       }
-    $("#ra-go",el).onclick=go; ["#ra-r","#ra-s","#ra-w"].forEach(s=>$(s,el).onkeydown=e=>{ if(e.key==="Enter") go(); }); go();
-  }});
-
-/* ---------- 4.IV DPDA vs NPDA ---------- */
-defSim({ id:"4-4", set:4, q:"IV", unit:"Unit 4", co:"CO4", tool:"JFLAP",
-  short:"DPDA wcwᴿ vs NPDA wwᴿ",
-  title:"Deterministic PDA for wcwᴿ vs nondeterministic wwᴿ",
-  question:"A deterministic PDA for wcwᴿ, compared with the nondeterministic wwᴿ case.",
-  jflap:["Build the DPDA (q₀ pushes, on c go to q₁, q₁ pops matches, ε with Z₀ to q₂).","Build the NPDA of 3.IV.","<b>Input → Step</b> with 011c110 on the DPDA (one configuration at every step) and 011110 on the NPDA (several branches at once)."],
-  build(el){
-    const DP={states:["q0","q1","q2"],start:"q0",Z0:"Z",finals:["q2"],delta:[T("q0","0","Z","q0","0Z"),T("q0","1","Z","q0","1Z"),T("q0","0","0","q0","00"),T("q0","0","1","q0","01"),T("q0","1","0","q0","10"),T("q0","1","1","q0","11"),
-      T("q0","c","Z","q1","Z"),T("q0","c","0","q1","0"),T("q0","c","1","q1","1"),T("q1","0","0","q1",""),T("q1","1","1","q1",""),T("q1",EPS,"Z","q2","Z")]};
-    const gD=pdaGraph(DP,WWRpos,{loops:{q0:"top",q1:"top"}}), gN=pdaGraph(WWR,WWRpos,{loops:{q0:"top",q1:"top"}});
-    const iD=isDeterministic(DP), iN=isDeterministic(WWR);
-    el.innerHTML=layout({
-      toolbar:`<label class="l">w</label><input type="text" id="dn-w" value="011" style="width:110px"><label>Right half <input id="right4" type="text" placeholder="Auto reverse" style="width:130px"></label><button class="pri" id="dn-go">Run both</button><span class="mono small muted" id="dn-ins"></span>`,
-      views:[{id:"s",label:"Side by side",html:`<div class="cols2"><div><div class="row"><h4 style="margin:0">DPDA on wcwᴿ</h4><span class="verdict ok">deterministic</span></div><div class="vp sm" id="dn-gd" style="margin-top:8px"></div><div class="row nw" style="align-items:flex-start;margin-top:8px"><div class="trace grow" id="dn-td"></div><div id="dn-sd"></div></div></div>
-          <div><div class="row"><h4 style="margin:0">NPDA on wwᴿ</h4><span class="verdict bad">nondeterministic</span></div><div class="vp sm" id="dn-gn" style="margin-top:8px"></div><div class="row nw" style="align-items:flex-start;margin-top:8px"><div class="trace grow" id="dn-tn"></div><div id="dn-sn"></div></div></div></div>
-          ${narr("dn-cap")}<div id="dn-step"></div>`},
-        {id:"t",label:"Branch trees",html:`<div class="cols2"><div><h4>DPDA: a single chain</h4><div class="vp tall"><div class="tree" id="dn-xd"></div></div></div><div><h4>NPDA: a tree of guesses</h4><div class="vp tall"><div class="tree" id="dn-xn"></div></div></div></div>${narr("dn-tcap")}<div id="dn-tstep"></div>`}],
-      tabs:[{id:"d",label:"Determinism check",html:`<p class="small">A PDA is deterministic iff (1) δ(q,a,X) has at most one move, and (2) if δ(q,ε,X) is non-empty then δ(q,a,X) is empty for every input a (HMU §6.4.1).</p>
-          <div class="callout ok small"><b>DPDA:</b> ${iD.length?iD.join("; "):"no conflicts; both conditions hold for every (q, X)."}</div><div class="callout bad small"><b>NPDA:</b> ${iN.slice(0,4).join("; ")}${iN.length>4?" …":""}</div>`},
-        {id:"c",label:"Work done",html:`<div id="dn-cnt"></div><p class="small muted" style="margin-top:10px">Both languages are context-free, but only L<sub>wcwr</sub> is a DCFL. L<sub>wwr</sub> cannot be accepted by any DPDA (HMU §6.4.4). DCFLs sit strictly between the regular and the context-free languages.</p>`},
-        {id:"j",label:"JFLAP",html:jflapHTML(this.jflap)}]});
-    wire(el); const GD=gv($("#dn-gd",el)), GNv=gv($("#dn-gn",el)); let p1,p2;
-    function go(){ const w=$("#dn-w",el).value.trim(); const wr=$("#right4",el).value.trim()||[...w].reverse().join(""); if(!/^[01]{0,40}$/.test(w+wr))return toast("Enter up to 40 binary digits in total."); const sD=w+"c"+wr, sN=w+wr;
-      $("#dn-ins",el).textContent=`DPDA reads ${sD}  ·  NPDA reads ${sN||EPS}`;
-      const rD=runPDA(DP,sD,"F"), rN=runPDA(WWR,sN,"F",{maxNodes:400}); const pD=bestPath(rD), pN=bestPath(rN);
-      $("#dn-cnt",el).innerHTML=`<div class="stat"><div class="s"><b>${rD.nodes.length}</b>DPDA IDs</div><div class="s"><b style="color:var(--bad)">${rN.nodes.length}</b>NPDA IDs</div><div class="s"><b>${pD.length-1}</b>DPDA moves</div><div class="s"><b>${pN.length-1}</b>NPDA moves</div></div>`;
-      const n=Math.max(pD.length,pN.length); if(p1) p1.destroy(); if(p2) p2.destroy();
-      const cap=i=> i===0? `The DPDA always has exactly one move. The NPDA has a choice at every symbol: push, or guess "middle".` : i>=n-1? `DPDA ${rD.accept>=0?"accepts":rD.truncated?"hit its limit":"rejects"}, NPDA ${rN.accept>=0?"accepts":rN.truncated?"hit its limit":"rejects"}. The DPDA explored <b>${rD.nodes.length}</b> IDs (one chain); the NPDA explored <b>${rN.nodes.length}</b> IDs across all its guesses.` : `Step ${i}: the DPDA is in one ID; the NPDA has ${rN.nodes.filter(x=>x.depth===i).length} live branch(es) at this depth.`;
-      p1=new Player($("#dn-step",el),{frames:n,speed:850,render:i=>{
-        const side=(r,p,tr,sk,Gv,g)=>{ const k=Math.min(i,p.length-1); const nd=r.nodes[p[k]];
-          $(tr,el).innerHTML=p.map((id,j)=>`<div class="${j===k?'cur':j>k?'fut':''}">${j?"⊢ ":"&nbsp;&nbsp;"}${esc(idStr(r.nodes[id],r.w))}</div>`).join("");
-          $(sk,el).innerHTML=stackHTML(nd.st); Gv.show(g,{nodes:{[nd.q]:k===p.length-1?(r.accept>=0?"ok":"bad"):"act"},edges:nd.t&&k===i?{[nd.t.q+"→"+nd.t.p]:"act"}:{}}); };
-        side(rD,pD,"#dn-td","#dn-sd",GD,gD); side(rN,pN,"#dn-tn","#dn-sn",GNv,gN); $("#dn-cap",el).innerHTML=cap(i); }});
-      p2=new Player($("#dn-tstep",el),{frames:n,speed:900,render:i=>{
-        $("#dn-xd",el).innerHTML=renderTree(idTreeFocused(rD,pD,Math.min(i,pD.length-1),{limit:40}),{gx:110,gy:52});
-        $("#dn-xn",el).innerHTML=renderTree(idTreeFocused(rN,pN,Math.min(i,pN.length-1),{limit:50}),{gx:110,gy:52}); $("#dn-tcap",el).innerHTML=cap(i); }}); }
-    $("#dn-go",el).onclick=go; $("#dn-w",el).onkeydown=e=>{ if(e.key==="Enter") go(); }; go();
-  }});
-
-/* ---------- 4.V PCP ---------- */
-defSim({ id:"4-5", set:4, q:"V", unit:"Unit 5", co:"CO5", tag:"SL", tool:"Python",
-  short:"Post Correspondence Problem",
-  title:"Post Correspondence Problem solver (depth-limited)",
-  question:"A Post Correspondence Problem solver with a depth limit, showing solvable and unsolvable instances.",
-  build(el){
-    const PRE=[{n:"HMU Ex. 9.13 (solvable)",A:"1, 10111, 10",B:"111, 10, 0"},{n:"HMU Ex. 9.14 (no solution)",A:"10, 011, 101",B:"101, 11, 011"},{n:"Sipser (solvable)",A:"b, a, ca, abc",B:"ca, ab, a, c"},{n:"Length-7 solution",A:"100, 0, 1",B:"1, 100, 00"},{n:"Hard: shortest solution 66 tiles",A:"001, 01, 01, 10",B:"0, 011, 101, 001"}];
-    el.innerHTML=layout({
-      toolbar:`<label class="l">Instance</label><select id="pc-pre">${PRE.map((p,k)=>`<option value="${k}">${p.n}</option>`).join("")}</select><label class="l">depth limit</label><input type="range" id="pc-d" min="1" max="16" value="10" style="width:110px"><span class="mono" id="pc-dv" style="color:var(--accent);font-weight:700"></span><button class="pri" id="pc-go">Solve</button>`,
-      views:[{id:"s",label:"Search",html:`<div><h4>Tiles (top = A, bottom = B)</h4><div id="pc-tiles"></div></div><div class="row"><h4 style="margin:0">Breadth-first search, level by level</h4><span class="grow"></span><span id="pc-v"></span></div>
-          <div id="pc-front" class="tscroll" style="min-height:240px"></div>${narr("pc-cap")}<div id="pc-step"></div>`},
-        {id:"a",label:"Solution",html:`<div id="pc-sol0"></div><div class="vp" style="flex-direction:column;align-items:stretch;min-height:0"><div id="pc-sd" style="text-align:center"></div><div id="pc-sb" style="margin-top:12px"></div></div>${narr("pc-scap")}<div id="pc-sstep"></div>`}],
-      tabs:[{id:"i",label:"Edit instance",html:`<div class="row nw"><label class="l" style="min-width:18px">A</label><input type="text" id="pc-a" class="grow"></div><div class="row nw" style="margin-top:6px"><label class="l" style="min-width:18px">B</label><input type="text" id="pc-b" class="grow"></div><button class="pri" id="pc-apply" style="margin-top:8px">Solve</button>`},
-        {id:"p",label:"The problem",html:`<p class="small">Given A = w₁,…,w<sub>k</sub> and B = x₁,…,x<sub>k</sub>, is there a sequence i₁, …, i<sub>m</sub> (m ≥ 1) with w<sub>i₁</sub>…w<sub>i<sub>m</sub></sub> = x<sub>i₁</sub>…x<sub>i<sub>m</sub></sub>?</p><p class="small"><b>Search:</b> extend partial sequences one tile at a time. Keep a branch only while one string is a prefix of the other. The <b>state</b> of a branch is just the unmatched overhang, so a repeated overhang need not be searched again.</p>`},
-        {id:"w",label:"Why a limit?",html:`<p class="small">PCP is <b>undecidable</b> (HMU Theorem 9.20): no algorithm answers it for every instance. Search is only a <b>semi-decision</b> procedure: it finds a solution if one exists, but on some unsolvable instances it would run forever.</p><div class="callout act small">Three outcomes: <b>solution found</b>; <b>search exhausted</b> (every branch died or repeated, which proves there is no solution); or <b>limit reached</b> (unknown).</div>`}]});
-    wire(el);
-    const domino=(a,b,i,hl)=>`<div class="domino ${hl?'hl':''}"><span>${esc(a)}</span><span>${esc(b)}</span><span class="idx">${i}</span></div>`;
-    $("#pc-d",el).oninput=()=>$("#pc-dv",el).textContent=$("#pc-d",el).value;
-    let st, ss;
-    function go(){ const A=$("#pc-a",el).value.split(",").map(s=>s.trim()), B=$("#pc-b",el).value.split(",").map(s=>s.trim()); if(A.length!==B.length||A.length>12||[...A,...B].some(x=>!x||x.length>32))return toast("Enter 1–12 paired tiles, each side 1–32 characters."); const k=A.length; const D=+$("#pc-d",el).value; $("#pc-dv",el).textContent=D;
-      $("#pc-tiles",el).innerHTML=A.slice(0,k).map((a,i)=>domino(a,B[i],i+1)).join("");
-      const levels=[]; let frontier=[{seq:[],top:"",bot:""}]; const seen=new Set(); let sol=null, exhausted=false, nodes=0;
-      for(let d=1; d<=D && !sol; d++){ const next=[], killed=[], reps=[];
-        for(const n of frontier){ for(let i=0;i<k;i++){ const t=n.top+A[i], b=n.bot+B[i]; if(++nodes>40000)return toast("40,000 extensions reached. Result unknown.");
-            const ok=t.startsWith(b)||b.startsWith(t); const e={seq:[...n.seq,i+1],top:t,bot:b};
-            if(!ok){ killed.push(e); continue; } if(t===b){ sol=e; next.push(e); break; }
-            const key=(t.length>b.length?"A:"+t.slice(b.length):"B:"+b.slice(t.length)); if(seen.has(key)){ reps.push(e); continue; } seen.add(key); next.push(e); }
-          if(sol) break; }
-        levels.push({d,next,killed,reps}); frontier=next.filter(e=>e!==sol); if(!sol && !frontier.length){ exhausted=true; break; } if(nodes>40000) break; }
-      const V= sol? `<span class="verdict ok">solution, length ${sol.seq.length}</span>` : exhausted? `<span class="verdict bad">no solution (search exhausted)</span>` : `<span class="verdict mid">none up to depth ${levels.length}: unknown</span>`;
-      $("#pc-v",el).innerHTML=V;
-      const bar=e=>{ const n=Math.min(e.top.length,e.bot.length); let t="",b=""; for(let i=0;i<e.top.length;i++) t+=`<span class="${i<n&&e.top[i]!==e.bot[i]?'mis':'A'}">${e.top[i]}</span>`; for(let i=0;i<e.bot.length;i++) b+=`<span class="${i<n&&e.top[i]!==e.bot[i]?'mis':'B'}">${e.bot[i]}</span>`; return `<div class="bar">${t}</div><div class="bar">${b}</div>`; };
-      if(st) st.destroy();
-      st=new Player($("#pc-step",el),{frames:levels.length,speed:1200,render:i=>{ const L=levels[i];
-        const all=[...L.next.slice(0,10).map(e=>[e.seq.join(","),bar(e),e===sol?"✓ match!":"alive"]),...L.killed.slice(0,4).map(e=>[e.seq.join(","),bar(e),"✗ mismatch"]),...L.reps.slice(0,3).map(e=>[e.seq.join(","),bar(e),"↺ repeat"])];
-        $("#pc-front",el).innerHTML=table(["sequence","A string / B string","status"],all,{cellCls:(r,c)=>c===2?(all[r][2].startsWith("✓")?"ok":all[r][2].startsWith("✗")?"bad":all[r][2].startsWith("↺")?"dim":""):(c===1?"l":"")});
-        $("#pc-cap",el).innerHTML=`<b>Depth ${L.d}:</b> ${L.next.length} branch(es) alive, ${L.killed.length} killed by a mismatch, ${L.reps.length} pruned as repeats.${L.next.length>10?" (showing 10)":""}`+(i===levels.length-1?(sol?` Found <b>${sol.seq.join(", ")}</b>.`:exhausted?" Nothing left to extend.":" Depth limit reached."):""); }});
-      
-      if(ss) ss.destroy(); ss=null;
-      if(sol){ $("#pc-sol0",el).innerHTML=`<p>${V} &nbsp;Index sequence <b class="mono">${sol.seq.join(", ")}</b></p>`;
-        ss=new Player($("#pc-sstep",el),{frames:sol.seq.length+1,speed:900,render:i=>{ const s=sol.seq.slice(0,i); const top=s.map(j=>A[j-1]).join(""), bot=s.map(j=>B[j-1]).join("");
-          $("#pc-sd",el).innerHTML=s.map((j,q)=>domino(A[j-1],B[j-1],j,q===i-1)).join("")||`<span class="faint">Lay down tiles one by one…</span>`;
-          $("#pc-sb",el).innerHTML=bar({top,bot});
-          $("#pc-scap",el).innerHTML= i===0? "Place the tiles in the order the search found." : i===sol.seq.length? `<span class="verdict ok">top = bottom</span> &nbsp;<span class="mono">${top}</span>` : `After ${i} tile(s): the ${top.length>bot.length?"top":"bottom"} is ahead by "<b>${top.length>bot.length?top.slice(bot.length):bot.slice(top.length)}</b>".`; }}); }
-      else { $("#pc-sol0",el).innerHTML=`<p>${V}</p><p class="small">${exhausted?`Every branch became inconsistent or returned to an overhang already explored, so this instance has <b>no solution</b>.${A[0]==="10"&&B[0]==="101"?" (HMU: the sequence must start with tile 1, and B then stays one symbol ahead forever.)":""}`:`No solution with at most ${D} tiles. Raise the limit, or accept that the answer is unknown: PCP is undecidable.`}</p>`; $("#pc-sd",el).innerHTML=""; $("#pc-sb",el).innerHTML=""; $("#pc-scap",el).innerHTML="No solution to animate."; $("#pc-sstep",el).innerHTML=""; } }
-    const load=k=>{ const p=PRE[k]; $("#pc-a",el).value=p.A; $("#pc-b",el).value=p.B; go(); };
-    $("#pc-pre",el).onchange=e=>load(+e.target.value); $("#pc-go",el).onclick=go; $("#pc-apply",el).onclick=go; load(0);
-  }});
-
-/* ============================== HOME ============================== */
-function s4_lesson(rows){
- return rows.map(([title,body,example])=>({title,html:`<p>${body}</p>`,demo(host){host.innerHTML=`<div class="example4">${example}</div>`}}))
-}
-const s4_steps=[
-[
-["Count only what matters","For aaabb, we need two facts. Is the count of a divisible by three? Is the count of b even? Start both counters at zero.","aaabb → (0, E) initially"],
-["Read the three a symbols","Each a advances the remainder modulo three. The parity of b stays even.","(0,E) → (1,E) → (2,E) → (0,E)"],
-["Read the two b symbols","Each b flips the parity. The first counter stays at zero.","(0,E) → (0,O) → (0,E)"],
-["Check both conditions","Three remainders and two parities give six states. Only (0,E) accepts. Open Run a string and remove the final b to see why.","aaabb ✓ &nbsp; aaab ✗"]
-],[
-["Compare two languages","Does every string generated by the left expression also occur on the right, and vice versa? Here + means choice.","a(b+c) &nbsp; ≟ &nbsp; ab+ac"],
-["Build two machines","Convert each expression to an ε-NFA. Group reachable sets of states into DFA states, then merge equivalent states.","RE → ε-NFA → DFA"],
-["Mark distinguishable pairs","A final state and a nonfinal state disagree on the empty suffix. Mark their pair. Then mark any pair that can reach a marked pair on the same symbol.","p ✓ &nbsp; q ✗ &nbsp; ⇒ &nbsp; mark (p,q)"],
-["Compare the start states","When no more pairs change, unmarked starts mean equal languages. Try removing ac from the right expression to get a distinguishing string.","ac ∈ L(left) &nbsp; ac ∉ L(ab)"]
-],[
-["Find a split","The expression has two factors. To match abc, decide where the first factor ends.","(a+ab)(c+bc)"],
-["Stop after a","Choose a in the first factor. The second factor can consume the remaining bc.","a · bc"],
-["Stop after ab","Choose ab instead. The second factor can also match the remaining c.","ab · c"],
-["Compare accepting paths","Two distinct position paths spell abc. That proves ambiguity here. A single path for one word cannot prove global unambiguity. Position paths can also hide empty repetitions.","a · bc = ab · c"]
-],[
-["Build a mirror","Reverse the binary word 011. Compare joining the halves with and without a separator.","011 c 110 &nbsp; / &nbsp; 011110"],
-["Remember the first half","Push each digit on the stack. The last digit pushed is the first digit we must match. Z marks the bottom.","Z → 0Z → 10Z → 110Z"],
-["Choose when to pop","The deterministic machine sees c and switches to popping. Without c, the nondeterministic machine tries different split points.","011 | 110"],
-["Match the second half","Pop one matching digit per symbol. An accepting branch consumes the input and reaches the final state after returning to Z.","110Z → 10Z → 0Z → Z"]
-],[
-["Choose a tile","Each tile appends its upper and lower strings together to their respective rows. Use any nonempty sequence, with repeats allowed.","1 = [a / ab] &nbsp; 2 = [ba / a]"],
-["Keep compatible prefixes","Start with tile 1. The upper row is shorter and agrees so far, so another tile could close the gap.","a &nbsp; / &nbsp; ab"],
-["Discard a mismatch","Starting with tile 2 gives different first letters. Appending more letters can never repair this difference.","ba &nbsp; / &nbsp; a &nbsp; ✗"],
-["Search by sequence length","Append tile 2 to tile 1. Both rows now agree. Searching shortest sequences first finds a shortest solution. Reaching a depth limit alone leaves the answer open.","a + ba = ab + a = aba"]
-]];
-SIMS.filter(s=>s.set===4).forEach((s,i)=>s.learn=s4_lesson(s4_steps[i]));
-
-
-// Each row is a selectable sequence of frames for a single teaching step.
-// A frame pairs a symbol or configuration with the operation it illustrates.
 const walkthroughs={
-"1-1":[
-"S~Start with an empty token.|c~Read a letter.|ID~Enter the identifier state.",
-"c~Start the name.|co~Another letter keeps the same state.|count~Continue through the letters.|count1~A digit can extend a name.",
-"count1~The name is complete.|≥~Start a comparison token.|10~Read a number.",
-"if~Scan a name.|keyword~The whole word is reserved.|if2~The digit changes the name.|identifier~No reserved word matches."
-],
-"1-2":[
-"A~Start here.|a~Consume a on the first edge.|B~Visit the middle state.|b~Consume b on the second edge.|C~Reach the destination.",
-"ab~Skip the loop.|axb~Visit the loop once.|axxb~Visit it twice.|ax*b~Allow any number of visits.",
-"c~Keep the direct edge.|ax*b~Keep paths through B.|c + ax*b~Either route reaches C.",
-"L₁~Words reaching the first final state.|L₂~Words reaching the other final state.|L₁ ∪ L₂~Accept a word from either set."
-],
-"1-3":[
-"if b then~Open an outer condition.|if b then a~Nest a second condition.|else a~Which condition owns this branch?",
-"outer if~The outer condition has no else.|inner if~The inner condition is still open.|inner else~Attach to the nearest if.",
-"outer if~Leave the outer condition open.|inner if~Finish the inner statement without an else.|outer else~Attach to the first if instead.",
-"M~A matched statement has no open if.|U~An unmatched statement has an open if.|S~Use the two categories to enforce the nearest match."
-],
-"1-4":[
-"q₂~The original machine is in a final state.|ε~The input has been consumed.|Z~Final-state acceptance allows this symbol to remain.",
-"X~Place a fresh marker at the bottom.|ZX~Push the old bottom above it.|Z~Resume the original machine with Z on top.",
-"q₂ · ZX~The original PDA accepts.|ε~Change state without reading input.|p · X~Pop Z and enter the drain.",
-"p · X~Only the new marker remains.|p · ε~Pop X without consuming input.|Accept~Both input and stack are empty."
-],
-"1-5":[
-"S → AB~Split into two variables.|A → a~Generate the first terminal.|B → b~Generate the second terminal.",
-"a~Look up the first letter.|{A}~A generates a.|b~Look up the second letter.|{B}~B generates b.",
-"{A}~Read the left cell.|{B}~Read the right cell.|AB~Combine them in order.|{S}~S has the production S → AB.",
-"ab~Take the whole input span.|{S}~Inspect the top cell.|Accept~It contains the start variable."
-],
 "2-1":[
 "q₀~Start with one active state.|a~Follow every edge labelled a.|{q₀,q₁}~Retain both possible destinations.",
 "{q₀}~The initial set.|A~Give it a short name.|{q₀,q₁}~A different subset.|B~Give it a distinct name.",
@@ -2815,94 +1981,22 @@ const walkthroughs={
 "S~Top of stack is on the left.|SB~Read a using S → aSB.|BB~Read the next a using S → aB.",
 "BB~Two b symbols remain.|B~Read b and pop one B.|ε~Read the last b and empty the stack."
 ],
-"3-1":[
-"q₀~Start without consuming input.|q₁~Follow the first ε edge.|q₂~Follow the second ε edge.",
-"{q₀}~Include the start itself.|{q₀,q₁}~Add its ε neighbour.|{q₀,q₁,q₂}~The closure includes a final state.",
-"A~Start from the entire closure.|{q₁}~Read b before taking ε moves.|{q₁,q₂}~Close again to obtain B.",
-"B~Start in the second subset.|a~There is no move on a.|∅~Enter the empty subset.|∅~Every further symbol stays here."
-],
-"3-2":[
-"n = 4~Use four as an example pumping length.|≤ 4~The prefix xy lies in the first four symbols.|≥ 1~The loop y must contain a symbol.",
-"0000~Write four zeros.|1111~Append four ones.|00001111~The two counts agree.",
-"x = 0~Keep one leading zero.|y = 00~Choose two zeros as the loop.|z = 01111~Keep the rest unchanged.",
-"00001111~Start with equal blocks.|y⁰ = ε~Remove the two loop symbols.|001111~Only two zeros remain.|2 ≠ 4~The pumped word fails."
-],
-"3-3":[
-"S~Begin with the start symbol.|a~Inspect the next input symbol.|aSb~Choose the rule beginning with a.",
-"aSb~This alternative begins with a.|ε~The other can disappear.|{a,ε}~Combine both possibilities.",
-"$~The start may end the input.|b~In aSb, b follows S.|{b,$}~Both symbols belong to FOLLOW.",
-"a~Expand S to aSb.|b~Use the empty production.|$~Use the empty production at the end.",
-"S~Start the derivation.|aSb~Expand once.|aaSbb~Expand again.|aabb~Replace the remaining S with ε."
-],
-"3-4":[
-"1001~Read the candidate palindrome.|10~Choose the first half.|01~The rest reverses the prefix.",
-"Z~The bottom marker.|1Z~Push the first digit.|01Z~Push the second digit on top.",
-"q₀~The stack contains 01Z.|ε~Switch without reading a digit.|q₁~The remaining input is still 01.",
-"01Z~Match the next 0.|1Z~Match the next 1.|Z~Only the marker remains.|q₂~Input exhausted. Accept."
-],
-"3-5":[
-"aa~Count two a symbols.|bb~Count two b symbols.|c~The last block is unrestricted.|2 = 2~The first language accepts.",
-"bb~Count two b symbols.|c~Count one c.|2 ≠ 1~The second language rejects.",
-"aabbcc~Try a new word.|a = b~The first two counts agree.|b = c~The last two counts agree.|Accept~Both tests pass.",
-"aaabbbccc~Start with three equal blocks.|ab~Remove a pair across one boundary.|aabbccc~The third block stays longer.",
-"Aᶜ~Exclude words of A.|Bᶜ~Exclude words of B.|Aᶜ ∪ Bᶜ~Collect words failing either test.|A ∩ B~Complement to keep words passing both."
-],
-"4-1":[
-"ε~No input yet.|0~Zero a symbols modulo three.|E~Zero b symbols is even.|(0,E)~Pair the initial states.",
-"(0,E)~Start here.|(1,E)~Read the first a.|(2,E)~Read the second a.|(0,E)~The third a wraps around.",
-"(0,E)~Three a symbols consumed.|(0,O)~The first b makes the parity odd.|(0,E)~The second b restores even parity.",
-"aaabb~Three a symbols and two b symbols.|Accept~Both conditions hold.|aaab~Remove the last b.|Reject~One b is odd."
-],
-"4-2":[
-"a(b+c)~Read a before a choice.|ab~Choose b.|ac~Choose c.|ab+ac~Take the union of the two words.",
-"RE~Begin with an expression.|ε-NFA~Construct a machine using ε edges.|DFA~Make each subset a single state.",
-"p~This state accepts ε.|q~This state rejects ε.|Mark (p,q)~The empty suffix distinguishes them.",
-"ac~Try this word as a witness.|a(b+c)~The left side accepts ac.|ab~The reduced right side rejects ac."
-],
-"4-3":[
-"abc~Choose a test word.|a or ab~Pick a prefix for the first factor.|c or bc~Check the suffix against the second factor.",
-"a~Stop the first factor after one letter.|bc~The second factor consumes two letters.|abc~The whole input matches.",
-"ab~Use the longer prefix instead.|c~The second factor consumes one letter.|abc~The whole input still matches.",
-"a · bc~One split after position one.|ab · c~Another split after position two.|abc~The same word has two matches."
-],
-"4-4":[
-"011~Take a binary prefix.|110~Reverse its order.|011c110~Insert the marker.|011110~Remove the marker.",
-"Z~Begin with the stack marker.|0Z~Push zero.|10Z~Push one.|110Z~Push the second one.",
-"011~The first half has been pushed.|c~The DPDA sees the separator.|ε~The NPDA guesses a switch without reading input.",
-"110Z~Start popping.|10Z~Match the first one.|0Z~Match the second one.|Z~Match zero and finish."
-],
-"4-5":[
-"Tile 1~Top a, bottom ab.|Tile 2~Top ba, bottom a.|1 then 2~Use the same order in both rows.",
-"a~The first top string.|ab~The bottom starts with the same a.|b~The bottom is ahead by one symbol.",
-"ba~The top starts with b.|a~The bottom starts with a.|b ≠ a~Future tiles cannot repair this prefix.",
-"a / ab~Choose tile one.|ba / a~Append tile two.|aba / aba~Both rows now match."
-]};
-
+};
 const lessonChecks={
-"1-1":"How should if2 be classified?|Identifier|Keyword|0|Only the complete name if is reserved.",
-"1-2":"Can ax*b generate ab?|No|Yes|1|The star allows zero repetitions of x.",
-"1-3":"Which if gets the else under the nearest-match rule?|Outer|Inner|1|The closest unmatched if is the inner one.",
-"1-4":"When can the converted machine accept?|Input and stack empty|Stack empty alone|0|The entire input must also be consumed.",
-"1-5":"Which variable must be in the top cell to accept?|A|S|1|The start symbol must generate the entire word.",
 "2-1":"A subset has one final state and two nonfinal states. Does it accept?|Yes|No|0|One accepting NFA branch is sufficient.",
 "2-2":"Does an unreachable loop prove infiniteness?|Yes|No|1|A useful loop must be reachable and lead to acceptance.",
 "2-3":"What proves grammar ambiguity?|Two different words|Two trees for one word|1|Distinct parse trees must have the same terminal yield.",
 "2-4":"Would aabbc pass the triple check?|No|Yes|0|The second a and b have no matching c.",
 "2-5":"How many terminals does one GNF production begin with?|One|Two|0|A nonempty GNF right side starts with one terminal followed by variables.",
-"3-1":"Does ε-closure include the starting state?|No|Yes|1|Taking zero transitions is allowed.",
-"3-2":"Which block must contain the loop y?|Zeros|Ones|0|The first n positions are all zeros.",
-"3-3":"With b as lookahead, which rule applies?|S → aSb|S → ε|1|The symbol b belongs to FOLLOW(S).",
-"3-4":"Which digit is on top after pushing 10?|1|0|1|The last digit pushed comes off first.",
-"3-5":"Does aabbc belong to the intersection?|No|Yes|0|The number of b symbols differs from the number of c symbols.",
-"4-1":"Which word finishes in (0,E)?|aaab|aaabb|1|Three a symbols reset the remainder and two b symbols restore even parity.",
-"4-2":"Which word distinguishes a(b+c) from ab?|ac|ab|0|Only the first expression accepts ac.",
-"4-3":"How many valid splits of abc did we find?|One|Two|1|Both a · bc and ab · c work.",
-"4-4":"What tells the DPDA to stop pushing?|The symbol c|A guess|0|The marker explicitly identifies the midpoint.",
-"4-5":"Which sequence produces equal rows?|2, 1|1, 2|1|Tile one followed by tile two gives aba on both rows."
 };
-
+for(const lesson of SIMS){
+ if(lesson.guideFrames){
+   walkthroughs[lesson.id]=lesson.guideFrames;
+   lessonChecks[lesson.id]=lesson.quiz;
+ }
+}
 function animateLesson(panel,id,index,finalStep){
- const frames=walkthroughs[id][index].split("|").map(pair=>pair.split("~"));
+ const frames=(Array.isArray(walkthroughs[id][index])?walkthroughs[id][index]:walkthroughs[id][index].split("|")).map(pair=>pair.split("~"));
  const worked=$(".worked",panel);
  const box=document.createElement("div");
  box.className="examplePlayer";
@@ -2972,6 +2066,7 @@ function animateLesson(panel,id,index,finalStep){
  return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",visibility);motionOff.removeEventListener("change",reduce)};
 }
 
+
 $("#root").innerHTML=transitionField()+'<div class="app"><nav class="side" id="side"></nav><main class="main" id="main"></main></div>';
 const SETCOL={1:"var(--accent)",2:"var(--set)",3:"var(--accent2)",4:"var(--act)"};
 const courseMark=`<svg class="courseMark" viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
@@ -2989,28 +2084,21 @@ function renderHome(main){
   const ring=(x,y,w,h,col,title,sub)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" style="fill:color-mix(in srgb,${col} 6%,transparent);stroke:${col};stroke-width:1.6"/><text x="${x+16}" y="${y+22}" style="font-size:14px;font-weight:700;fill:${col}">${title}</text><text x="${x+16}" y="${y+40}" style="font-size:11.5px;fill:var(--muted)">${sub}</text>`;
   const hier=`<svg viewBox="0 0 900 560" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-height:600px">
     ${ring(10,10,720,540,"var(--accent2)","Recursively enumerable","Turing machines · Unit 4")}
-    ${chip("2-4",300,22,200,"TM for aⁿbⁿcⁿ")}${chip("3-5",510,22,210,"∩ / complement of CFLs")}
+    ${chip("2-4",300,22,200,"TM for aⁿbⁿcⁿ")}
     ${ring(25,72,690,463,"var(--set)","Context-free languages","CFG · PDA · normal forms · Units 3–5")}
-    ${chip("1-3",290,82,135,"Dangling else")}${chip("2-3",432,82,138,"E+E | E*E | id")}${chip("3-3",577,82,128,"LL(1) parser")}
-    ${chip("1-4",40,124,165,"PDA final → empty")}${chip("1-5",212,124,120,"CYK on CNF")}${chip("2-5",339,124,120,"GNF → PDA")}${chip("3-4",466,124,115,"NPDA wwᴿ")}${chip("3-2",588,124,117,"0ⁿ1ⁿ game")}
+    ${chip("1-3",300,82,120,"Derivation")}${chip("2-3",427,82,140,"Ambiguity")}${chip("3-3",575,82,122,"Parse tree")}
+    ${chip("4-3",40,124,165,"Grammar choices")}${chip("1-5",212,124,120,"GNF rules")}${chip("2-5",339,124,120,"GNF → PDA")}${chip("4-5",466,124,125,"CNF rules")}
     ${ring(40,170,660,350,"var(--act)","Deterministic CFLs","DPDA")}
-    ${chip("4-4",300,182,220,"DPDA wcwᴿ vs NPDA wwᴿ")}
-    ${ring(55,230,630,275,"var(--ok)","Regular languages","DFA · NFA · ε-NFA · regular expressions · Units 1–2")}
-    ${chip("1-1",75,282,190,"Lexer from FA")}${chip("2-1",275,282,190,"NFA → DFA (8 states)")}${chip("3-1",475,282,190,"ε-NFA → DFA")}
-    ${chip("4-1",75,330,190,"Product DFA")}${chip("1-2",275,330,190,"FA → RE (elimination)")}${chip("4-2",475,330,190,"RE algebraic laws")}
-    ${chip("2-2",75,378,190,"Decision properties")}${chip("4-3",275,378,190,"Ambiguous regex")}
+    ${chip("1-4",235,182,140,"Equal blocks")}${chip("3-4",385,182,145,"Mirror word")}${chip("4-4",540,182,145,"Brackets")}
+    ${ring(55,230,630,275,"var(--ok)","Regular languages","DFA · NFA · regular expressions · Units 1–2")}
+    ${chip("1-1",75,282,190,"Binary divisibility")}${chip("2-1",275,282,190,"NFA → DFA")}${chip("3-1",475,282,190,"Pattern matching")}
+    ${chip("4-1",75,330,190,"Final symbol")}${chip("1-2",275,330,190,"Union")}${chip("4-2",475,330,190,"Kleene star")}
+    ${chip("2-2",75,378,190,"Decision properties")}${chip("3-2",275,378,190,"Repeated middle")}
     <text x="80" y="450" style="font-size:12px;fill:var(--muted)">Kleene's theorem: DFA ≡ NFA ≡ ε-NFA ≡ RE.</text>
     <rect x="745" y="10" width="148" height="540" rx="18" style="fill:color-mix(in srgb,var(--bad) 6%,transparent);stroke:var(--bad);stroke-dasharray:6 5;stroke-width:1.6"/>
     <text x="760" y="32" style="font-size:14px;font-weight:700;fill:var(--bad)">Undecidable</text><text x="760" y="50" style="font-size:11.5px;fill:var(--muted)">beyond any algorithm</text>
-    ${chip("4-5",753,70,132,"PCP solver")}
+    ${chip("3-5",753,70,132,"PCP tiles")}
     <text x="760" y="130" style="font-size:11.5px;fill:var(--muted)"><tspan x="760" dy="0">A TM can search for</tspan><tspan x="760" dy="16">a PCP solution, but no</tspan><tspan x="760" dy="16">TM can always say</tspan><tspan x="760" dy="16">"none exists".</tspan></text></svg>`;
-  const conv={nodes:[{id:"enfa",label:"ε-NFA",x:0,y:0},{id:"nfa",label:"NFA",x:0,y:150},{id:"dfa",label:"DFA",x:250,y:75},{id:"re",label:"RE",x:500,y:75},
-      {id:"cfg",label:"CFG",x:0,y:370},{id:"cnf",label:"CNF",x:250,y:300},{id:"gnf",label:"GNF",x:250,y:440},{id:"pdan",label:"PDA(N)",x:500,y:440},{id:"pdaf",label:"PDA(F)",x:500,y:300},{id:"dpda",label:"DPDA",x:740,y:300},{id:"tm",label:"TM",x:740,y:75}],
-    edges:[{from:"enfa",to:"dfa",label:"3.I ECLOSE"},{from:"nfa",to:"dfa",label:"2.I subsets"},{from:"dfa",to:"re",label:"1.II eliminate"},{from:"re",to:"enfa",label:"4.II Thm 3.7",curve:-38},
-      {from:"dfa",to:"dfa",label:"4.I × · 2.II tests",loop:"bottom"},{from:"re",to:"re",label:"4.III ambiguity",loop:"top"},
-      {from:"cfg",to:"cnf",label:"1.V CYK"},{from:"cfg",to:"gnf",label:"normal form"},{from:"gnf",to:"pdan",label:"2.V δ(q,a,A)"},{from:"pdaf",to:"pdan",label:"1.IV Thm 6.11"},
-      {from:"pdaf",to:"dpda",label:"4.IV restrict"},{from:"cfg",to:"cfg",label:"1.III · 2.III · 3.III",loop:"left"},{from:"pdaf",to:"pdaf",label:"3.IV wwᴿ",loop:"top"},
-      {from:"re",to:"tm",label:"more power →"},{from:"tm",to:"tm",label:"2.IV aⁿbⁿcⁿ",loop:"top"}]};
   let recent;
   try{recent=S(localStorage.getItem("recentLesson"))}catch{}
   if(recent)currentSet=recent.set;
@@ -3040,14 +2128,14 @@ function renderHome(main){
     <div id="indexRows"></div></section>
     <div class="section-h" id="map"><h2>Concept map</h2><span>Chomsky hierarchy</span></div>
     <div class="card" style="padding:16px">${hier}</div>
-    <div class="section-h"><h2>Conversions between models</h2><span>each arrow is one of the questions</span></div>
+    <div class="section-h"><h2>Course guide</h2></div>
     <div class="cols2"><div class="card" style="padding:16px"><div id="hm-conv"></div></div>
-      <div class="card" style="padding:16px"><h4>Course outcomes covered</h4>${table(["CO","what it asks","questions"],[["CO1","Design DFA / NFA","1.I · 2.I · 3.I · 4.I"],["CO2","RE ⇔ FA, properties","1.II · 2.II · 3.II · 4.II"],["CO3","Ambiguity, unambiguous forms","1.III · 2.III · 3.III · 4.III"],["CO4","PDA, Turing machines","1.IV · 2.IV · 3.IV · 4.IV"],["CO5","Normal forms, CFL properties, limits","1.V · 2.V · 3.V · 4.V"]],{leftCols:2})}
+      <div class="card" style="padding:16px"><h4>Course outcomes covered</h4>${table(["CO","what it asks","questions"],[["CO1","Design DFA / NFA","1.I · 2.I · 3.I · 4.I"],["CO2","Regular expressions and properties","1.II · 2.II · 3.II · 4.II"],["CO3","Derivations, trees, ambiguity","1.III · 2.III · 3.III · 4.III"],["CO4","PDA, Turing machines","1.IV · 2.IV · 3.IV · 4.IV"],["CO5","Normal forms, PCP","1.V · 2.V · 3.V · 4.V"]],{leftCols:2})}
         <h4 style="margin-top:16px">How to use</h4><p class="small">Every simulation has one main stage and a player bar: <span class="kbd">Space</span> play/pause · <span class="kbd">→</span> step · <span class="kbd">←</span> back · <span class="kbd">Home</span> reset · <span class="kbd">End</span> finish · <span class="kbd">F</span> presentation mode. Tables, theory and JFLAP steps live in the tabs on the right.</p></div></div>
   </div>`;
   if(recent)$(".launch a").onclick=e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey)resumeId=recent.id};
   homeCleanup=wireInstrument();
-  staticGraph($("#hm-conv",main),conv,{scale:1.2});
+  staticGraph($("#hm-conv",main),{nodes:["RE","ε-NFA","DFA"].map((id,i)=>({id,label:id,x:i*160,y:0})),edges:[{from:"RE",to:"ε-NFA",label:"construct"},{from:"ε-NFA",to:"DFA",label:"subsets"}]},{scale:1.2});
   $$("[data-go]",main).forEach(e=>e.addEventListener("click",()=>{ const t=e.dataset.go; if(t.startsWith("#")) $(t,main).scrollIntoView({behavior:"smooth"}); else location.hash=t; }));
   $("#hm-theme").onclick=()=>$("#tb-theme").click();
   const search=$(".filters input");

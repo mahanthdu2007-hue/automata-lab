@@ -15,28 +15,21 @@ function renderHome(main){
   const ring=(x,y,w,h,col,title,sub)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" style="fill:color-mix(in srgb,${col} 6%,transparent);stroke:${col};stroke-width:1.6"/><text x="${x+16}" y="${y+22}" style="font-size:14px;font-weight:700;fill:${col}">${title}</text><text x="${x+16}" y="${y+40}" style="font-size:11.5px;fill:var(--muted)">${sub}</text>`;
   const hier=`<svg viewBox="0 0 900 560" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-height:600px">
     ${ring(10,10,720,540,"var(--accent2)","Recursively enumerable","Turing machines · Unit 4")}
-    ${chip("2-4",300,22,200,"TM for aⁿbⁿcⁿ")}${chip("3-5",510,22,210,"∩ / complement of CFLs")}
+    ${chip("2-4",300,22,200,"TM for aⁿbⁿcⁿ")}
     ${ring(25,72,690,463,"var(--set)","Context-free languages","CFG · PDA · normal forms · Units 3–5")}
-    ${chip("1-3",290,82,135,"Dangling else")}${chip("2-3",432,82,138,"E+E | E*E | id")}${chip("3-3",577,82,128,"LL(1) parser")}
-    ${chip("1-4",40,124,165,"PDA final → empty")}${chip("1-5",212,124,120,"CYK on CNF")}${chip("2-5",339,124,120,"GNF → PDA")}${chip("3-4",466,124,115,"NPDA wwᴿ")}${chip("3-2",588,124,117,"0ⁿ1ⁿ game")}
+    ${chip("1-3",300,82,120,"Derivation")}${chip("2-3",427,82,140,"Ambiguity")}${chip("3-3",575,82,122,"Parse tree")}
+    ${chip("4-3",40,124,165,"Grammar choices")}${chip("1-5",212,124,120,"GNF rules")}${chip("2-5",339,124,120,"GNF → PDA")}${chip("4-5",466,124,125,"CNF rules")}
     ${ring(40,170,660,350,"var(--act)","Deterministic CFLs","DPDA")}
-    ${chip("4-4",300,182,220,"DPDA wcwᴿ vs NPDA wwᴿ")}
-    ${ring(55,230,630,275,"var(--ok)","Regular languages","DFA · NFA · ε-NFA · regular expressions · Units 1–2")}
-    ${chip("1-1",75,282,190,"Lexer from FA")}${chip("2-1",275,282,190,"NFA → DFA (8 states)")}${chip("3-1",475,282,190,"ε-NFA → DFA")}
-    ${chip("4-1",75,330,190,"Product DFA")}${chip("1-2",275,330,190,"FA → RE (elimination)")}${chip("4-2",475,330,190,"RE algebraic laws")}
-    ${chip("2-2",75,378,190,"Decision properties")}${chip("4-3",275,378,190,"Ambiguous regex")}
+    ${chip("1-4",235,182,140,"Equal blocks")}${chip("3-4",385,182,145,"Mirror word")}${chip("4-4",540,182,145,"Brackets")}
+    ${ring(55,230,630,275,"var(--ok)","Regular languages","DFA · NFA · regular expressions · Units 1–2")}
+    ${chip("1-1",75,282,190,"Binary divisibility")}${chip("2-1",275,282,190,"NFA → DFA")}${chip("3-1",475,282,190,"Pattern matching")}
+    ${chip("4-1",75,330,190,"Final symbol")}${chip("1-2",275,330,190,"Union")}${chip("4-2",475,330,190,"Kleene star")}
+    ${chip("2-2",75,378,190,"Decision properties")}${chip("3-2",275,378,190,"Repeated middle")}
     <text x="80" y="450" style="font-size:12px;fill:var(--muted)">Kleene's theorem: DFA ≡ NFA ≡ ε-NFA ≡ RE.</text>
     <rect x="745" y="10" width="148" height="540" rx="18" style="fill:color-mix(in srgb,var(--bad) 6%,transparent);stroke:var(--bad);stroke-dasharray:6 5;stroke-width:1.6"/>
     <text x="760" y="32" style="font-size:14px;font-weight:700;fill:var(--bad)">Undecidable</text><text x="760" y="50" style="font-size:11.5px;fill:var(--muted)">beyond any algorithm</text>
-    ${chip("4-5",753,70,132,"PCP solver")}
+    ${chip("3-5",753,70,132,"PCP tiles")}
     <text x="760" y="130" style="font-size:11.5px;fill:var(--muted)"><tspan x="760" dy="0">A TM can search for</tspan><tspan x="760" dy="16">a PCP solution, but no</tspan><tspan x="760" dy="16">TM can always say</tspan><tspan x="760" dy="16">"none exists".</tspan></text></svg>`;
-  const conv={nodes:[{id:"enfa",label:"ε-NFA",x:0,y:0},{id:"nfa",label:"NFA",x:0,y:150},{id:"dfa",label:"DFA",x:250,y:75},{id:"re",label:"RE",x:500,y:75},
-      {id:"cfg",label:"CFG",x:0,y:370},{id:"cnf",label:"CNF",x:250,y:300},{id:"gnf",label:"GNF",x:250,y:440},{id:"pdan",label:"PDA(N)",x:500,y:440},{id:"pdaf",label:"PDA(F)",x:500,y:300},{id:"dpda",label:"DPDA",x:740,y:300},{id:"tm",label:"TM",x:740,y:75}],
-    edges:[{from:"enfa",to:"dfa",label:"3.I ECLOSE"},{from:"nfa",to:"dfa",label:"2.I subsets"},{from:"dfa",to:"re",label:"1.II eliminate"},{from:"re",to:"enfa",label:"4.II Thm 3.7",curve:-38},
-      {from:"dfa",to:"dfa",label:"4.I × · 2.II tests",loop:"bottom"},{from:"re",to:"re",label:"4.III ambiguity",loop:"top"},
-      {from:"cfg",to:"cnf",label:"1.V CYK"},{from:"cfg",to:"gnf",label:"normal form"},{from:"gnf",to:"pdan",label:"2.V δ(q,a,A)"},{from:"pdaf",to:"pdan",label:"1.IV Thm 6.11"},
-      {from:"pdaf",to:"dpda",label:"4.IV restrict"},{from:"cfg",to:"cfg",label:"1.III · 2.III · 3.III",loop:"left"},{from:"pdaf",to:"pdaf",label:"3.IV wwᴿ",loop:"top"},
-      {from:"re",to:"tm",label:"more power →"},{from:"tm",to:"tm",label:"2.IV aⁿbⁿcⁿ",loop:"top"}]};
   let recent;
   try{recent=S(localStorage.getItem("recentLesson"))}catch{}
   if(recent)currentSet=recent.set;
@@ -66,14 +59,14 @@ function renderHome(main){
     <div id="indexRows"></div></section>
     <div class="section-h" id="map"><h2>Concept map</h2><span>Chomsky hierarchy</span></div>
     <div class="card" style="padding:16px">${hier}</div>
-    <div class="section-h"><h2>Conversions between models</h2><span>each arrow is one of the questions</span></div>
+    <div class="section-h"><h2>Course guide</h2></div>
     <div class="cols2"><div class="card" style="padding:16px"><div id="hm-conv"></div></div>
-      <div class="card" style="padding:16px"><h4>Course outcomes covered</h4>${table(["CO","what it asks","questions"],[["CO1","Design DFA / NFA","1.I · 2.I · 3.I · 4.I"],["CO2","RE ⇔ FA, properties","1.II · 2.II · 3.II · 4.II"],["CO3","Ambiguity, unambiguous forms","1.III · 2.III · 3.III · 4.III"],["CO4","PDA, Turing machines","1.IV · 2.IV · 3.IV · 4.IV"],["CO5","Normal forms, CFL properties, limits","1.V · 2.V · 3.V · 4.V"]],{leftCols:2})}
+      <div class="card" style="padding:16px"><h4>Course outcomes covered</h4>${table(["CO","what it asks","questions"],[["CO1","Design DFA / NFA","1.I · 2.I · 3.I · 4.I"],["CO2","Regular expressions and properties","1.II · 2.II · 3.II · 4.II"],["CO3","Derivations, trees, ambiguity","1.III · 2.III · 3.III · 4.III"],["CO4","PDA, Turing machines","1.IV · 2.IV · 3.IV · 4.IV"],["CO5","Normal forms, PCP","1.V · 2.V · 3.V · 4.V"]],{leftCols:2})}
         <h4 style="margin-top:16px">How to use</h4><p class="small">Every simulation has one main stage and a player bar: <span class="kbd">Space</span> play/pause · <span class="kbd">→</span> step · <span class="kbd">←</span> back · <span class="kbd">Home</span> reset · <span class="kbd">End</span> finish · <span class="kbd">F</span> presentation mode. Tables, theory and JFLAP steps live in the tabs on the right.</p></div></div>
   </div>`;
   if(recent)$(".launch a").onclick=e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey)resumeId=recent.id};
   homeCleanup=wireInstrument();
-  staticGraph($("#hm-conv",main),conv,{scale:1.2});
+  staticGraph($("#hm-conv",main),{nodes:["RE","ε-NFA","DFA"].map((id,i)=>({id,label:id,x:i*160,y:0})),edges:[{from:"RE",to:"ε-NFA",label:"construct"},{from:"ε-NFA",to:"DFA",label:"subsets"}]},{scale:1.2});
   $$("[data-go]",main).forEach(e=>e.addEventListener("click",()=>{ const t=e.dataset.go; if(t.startsWith("#")) $(t,main).scrollIntoView({behavior:"smooth"}); else location.hash=t; }));
   $("#hm-theme").onclick=()=>$("#tb-theme").click();
   const search=$(".filters input");
