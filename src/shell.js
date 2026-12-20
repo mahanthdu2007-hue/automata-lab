@@ -11,25 +11,13 @@ const courseMark=`<svg class="courseMark" viewBox="0 0 44 44" aria-hidden="true"
 let currentSet=1,resumeId=null;
 function renderHome(main){
   const S=id=>SIMS.find(s=>s.id===id);
-  const chip=(id,x,y,w,label)=>{ const s=S(id); return `<g class="mapq" data-go="${id}"><rect x="${x}" y="${y}" width="${w}" height="32" rx="9" style="fill:var(--panel2);stroke:var(--line2)"/><text x="${x+12}" y="${y+16.5}" style="font-size:13px;dominant-baseline:central"><tspan style="fill:${SETCOL[s.set]};font-family:var(--mono);font-size:12px;font-weight:700">${s.set}.${s.q}</tspan>  ${esc(label)}</text></g>`; };
-  const ring=(x,y,w,h,col,title,sub)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" style="fill:color-mix(in srgb,${col} 6%,transparent);stroke:${col};stroke-width:1.6"/><text x="${x+16}" y="${y+22}" style="font-size:14px;font-weight:700;fill:${col}">${title}</text><text x="${x+16}" y="${y+40}" style="font-size:11.5px;fill:var(--muted)">${sub}</text>`;
-  const hier=`<svg viewBox="0 0 900 560" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-height:600px">
-    ${ring(10,10,720,540,"var(--accent2)","Recursively enumerable","Turing machines · Unit 4")}
-    ${chip("2-4",300,22,200,"TM for aⁿbⁿcⁿ")}
-    ${ring(25,72,690,463,"var(--set)","Context-free languages","CFG · PDA · normal forms · Units 3–5")}
-    ${chip("1-3",300,82,120,"Derivation")}${chip("2-3",427,82,140,"Ambiguity")}${chip("3-3",575,82,122,"Parse tree")}
-    ${chip("4-3",40,124,165,"Grammar choices")}${chip("1-5",212,124,120,"GNF rules")}${chip("2-5",339,124,120,"GNF → PDA")}${chip("4-5",466,124,125,"CNF rules")}
-    ${ring(40,170,660,350,"var(--act)","Deterministic CFLs","DPDA")}
-    ${chip("1-4",235,182,140,"Equal blocks")}${chip("3-4",385,182,145,"Mirror word")}${chip("4-4",540,182,145,"Brackets")}
-    ${ring(55,230,630,275,"var(--ok)","Regular languages","DFA · NFA · regular expressions · Units 1–2")}
-    ${chip("1-1",75,282,190,"Binary divisibility")}${chip("2-1",275,282,190,"NFA → DFA")}${chip("3-1",475,282,190,"Pattern matching")}
-    ${chip("4-1",75,330,190,"Final symbol")}${chip("1-2",275,330,190,"Union")}${chip("4-2",475,330,190,"Kleene star")}
-    ${chip("2-2",75,378,190,"Decision properties")}${chip("3-2",275,378,190,"Repeated middle")}
-    <text x="80" y="450" style="font-size:12px;fill:var(--muted)">Kleene's theorem: DFA ≡ NFA ≡ ε-NFA ≡ RE.</text>
-    <rect x="745" y="10" width="148" height="540" rx="18" style="fill:color-mix(in srgb,var(--bad) 6%,transparent);stroke:var(--bad);stroke-dasharray:6 5;stroke-width:1.6"/>
-    <text x="760" y="32" style="font-size:14px;font-weight:700;fill:var(--bad)">Undecidable</text><text x="760" y="50" style="font-size:11.5px;fill:var(--muted)">beyond any algorithm</text>
-    ${chip("3-5",753,70,132,"PCP tiles")}
-    <text x="760" y="130" style="font-size:11.5px;fill:var(--muted)"><tspan x="760" dy="0">A TM can search for</tspan><tspan x="760" dy="16">a PCP solution, but no</tspan><tspan x="760" dy="16">TM can always say</tspan><tspan x="760" dy="16">"none exists".</tspan></text></svg>`;
+  const topics=[
+    ["Automata","Finite automata","What does a machine need to remember? Follow the arrows as each symbol changes the current state.","q₀ → q₁ → q₂"],
+    ["Expressions","Regular languages","A pattern and a finite automaton can describe the same language. Explore choice, repetition and the words they accept.","a(b + c)*"],
+    ["Grammars","Context-free grammars","Start with a variable and expand it into a word. Can two different trees produce the same word?","S ⇒ aSb ⇒ ab"],
+    ["Machines","Stacks and tapes","A stack remembers symbols in reverse order. A Turing machine can revisit and rewrite symbols on its tape.","01 → 10"],
+    ["Normal forms","Rules and limits","Check how grammar rules are shaped, or explore the difference between testing a tile sequence and finding a solution.","S → AB"]
+  ];
   let recent;
   try{recent=S(localStorage.getItem("recentLesson"))}catch{}
   if(recent)currentSet=recent.set;
@@ -57,13 +45,25 @@ function renderHome(main){
     </div></section>
     <section class="catalog" id="library"><div class="filters">${[1,2,3,4].map(n=>`<button data-set="${n}">Set 0${n}</button>`).join('')}<label><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input type="search" placeholder="Search all lessons" aria-label="Search all lessons"></label></div>
     <div id="indexRows"></div></section>
-    <div class="section-h" id="map"><h2>Concept map</h2><span>Chomsky hierarchy</span></div>
-    <div class="card" style="padding:16px">${hier}</div>
+    <div class="section-h" id="map"><h2>Concept map</h2><span>Explore by unit</span></div>
+    <section class="unitMap" aria-label="Concept map">
+      <div class="unitPath" role="group" aria-label="Choose a syllabus unit">${topics.map(([name,title],i)=>`<button aria-controls="unitDetail" aria-label="Unit ${i+1} · ${title}"><span>0${i+1}</span><b>${name}</b></button>`).join("")}</div>
+      <div id="unitDetail" aria-live="polite"></div>
+    </section>
     <div class="section-h"><h2>Course guide</h2></div>
     <div class="cols2"><div class="card" style="padding:16px"><div id="hm-conv"></div></div>
       <div class="card" style="padding:16px"><h4>Course outcomes covered</h4>${table(["CO","what it asks","questions"],[["CO1","Design DFA / NFA","1.I · 2.I · 3.I · 4.I"],["CO2","Regular expressions and properties","1.II · 2.II · 3.II · 4.II"],["CO3","Derivations, trees, ambiguity","1.III · 2.III · 3.III · 4.III"],["CO4","PDA, Turing machines","1.IV · 2.IV · 3.IV · 4.IV"],["CO5","Normal forms, PCP","1.V · 2.V · 3.V · 4.V"]],{leftCols:2})}
         <h4 style="margin-top:16px">How to use</h4><p class="small">Every simulation has one main stage and a player bar: <span class="kbd">Space</span> play/pause · <span class="kbd">→</span> step · <span class="kbd">←</span> back · <span class="kbd">Home</span> reset · <span class="kbd">End</span> finish · <span class="kbd">F</span> presentation mode. Tables, theory and JFLAP steps live in the tabs on the right.</p></div></div>
   </div>`;
+  const unitButtons=$$(".unitPath button",main);
+  function selectUnit(i){
+    const [,title,description,sample]=topics[i];
+    unitButtons.forEach((btn,j)=>btn.setAttribute("aria-pressed",i===j));
+    $("#unitDetail",main).innerHTML=`<div class="unitIntro"><small>Unit 0${i+1}</small><h3>${title}</h3><p>${description}</p><div class="unitSample">${sample}</div></div>
+    <div class="unitLinks">${[1,2,3,4].map(set=>{const l=S(set+"-"+(i+1));return `<a href="#${l.id}"><small>Set 0${set}</small><strong>${esc(l.title)}</strong><span aria-hidden="true">↗</span></a>`}).join("")}</div>`;
+  }
+  unitButtons.forEach((btn,i)=>btn.onclick=()=>selectUnit(i));
+  selectUnit(recent?Number(recent.id[2])-1:0);
   if(recent)$(".launch a").onclick=e=>{if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey)resumeId=recent.id};
   homeCleanup=wireInstrument();
   staticGraph($("#hm-conv",main),{nodes:["RE","ε-NFA","DFA"].map((id,i)=>({id,label:id,x:i*160,y:0})),edges:[{from:"RE",to:"ε-NFA",label:"construct"},{from:"ε-NFA",to:"DFA",label:"subsets"}]},{scale:1.2});

@@ -410,8 +410,7 @@ body:before,.overview .side,.overview .topbar,.qbadge,.qhead:after,.set-h .dot{d
 .indexRow:hover{color:var(--accent);background:color-mix(in srgb,var(--accent) 4%,transparent)}
 .indexRow:hover em{transform:translate(3px,-3px)}
 #map{margin-top:82px;scroll-margin:20px}
-#map+.card{overflow:auto}
-#map+.card svg{min-width:690px}
+
 body.light .side{background:#f6f6f4}
 .logo{background:none;box-shadow:none;width:32px}
 .nav-item,.nav-home,button,.btn,input[type=text],textarea,select{border-radius:5px}
@@ -916,3 +915,35 @@ body.light.theater{--stateRim:#dce6ff;--edge:#899ccc;--nodeStroke:#8199dc;--flow
 .travelDot{width:9px;height:9px;margin:-5px;border-radius:50%;box-shadow:0 0 12px var(--accent)}
 .timeLine{width:100%;height:2px;opacity:.65;transform-origin:left}
 @media(max-width:760px){.lesson.card .exCaption{min-height:64px}}
+
+/* Syllabus map */
+.unitMap{border:1px solid var(--line);background:var(--paper);box-shadow:var(--softShadow);border-radius:22px;overflow:hidden}
+.unitPath{display:grid;grid-template-columns:repeat(5,1fr);padding:26px 2% 20px;background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 5%,transparent),transparent);border-bottom:1px solid var(--line)}
+.unitPath button{position:relative;display:grid;justify-items:center;gap:11px;border:0;padding:0;background:none;color:var(--muted)}
+.unitPath button:not(:last-child):after{content:"";position:absolute;left:calc(50% + 32px);top:24px;width:calc(100% - 64px);height:1px;background:var(--line2)}
+.unitPath button span{display:grid;place-items:center;width:48px;height:48px;font:15px var(--mono);background:var(--panel);border:1px solid var(--line2);border-radius:50%;transition:transform .32s,box-shadow .3s}
+.unitPath button:hover span{transform:translateY(-3px);border-color:var(--accent)}
+.unitPath button[aria-pressed=true]{color:var(--accent)}
+.unitPath button[aria-pressed=true] span{background:radial-gradient(ellipse at 35% 0,#749aff,#315bf5 55%,#1839c0);color:white;border-color:#456afa;box-shadow:0 0 0 5px #416bff17,0 6px 16px #2045d430}
+.unitPath b{font-size:14px;font-weight:600}
+#unitDetail{display:grid;grid-template-columns:2fr 3fr;gap:6%;padding:clamp(22px,3vw,46px);align-items:center}
+#unitDetail>*{animation:fadeUp .35s ease both;min-width:0}
+.unitIntro small{color:var(--accent);text-transform:uppercase;letter-spacing:.14em}
+.unitIntro h3{font-size:clamp(24px,2.2vw,36px);letter-spacing:-.04em;line-height:1.15;margin:10px 0}
+.unitIntro p{font-size:15px;line-height:1.6;color:var(--muted);margin:0}
+.unitSample{font:italic 25px Georgia;color:var(--accent);margin-top:18px}
+.unitLinks a{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;text-decoration:none;color:var(--text);padding:17px 4px}
+.unitLinks a+a{border-top:1px solid var(--line)}
+.unitLinks strong{font-size:16px;font-weight:550;line-height:1.4}
+.unitLinks span{font-size:19px;transition:transform .25s}
+.unitLinks a:hover,.unitLinks a:focus-visible{color:var(--accent)}
+.unitLinks a:hover span{transform:translate(2px,-2px)}
+@media(max-width:760px){
+ #unitDetail{grid-template-columns:1fr;gap:14px;padding:20px}
+ .unitPath{padding:20px 3%}.unitPath b{display:none}
+ .unitPath button span{width:38px;height:38px;font-size:13px}
+ .unitPath button:not(:last-child):after{left:calc(50% + 24px);width:calc(100% - 48px);top:19px}
+ .unitLinks a{gap:10px;padding:14px 0}.unitLinks strong{font-size:14px}
+ .unitIntro p{font-size:14px}.unitSample{font-size:21px;margin-top:10px}
+ #map{margin-top:48px;flex-wrap:wrap}
+}
